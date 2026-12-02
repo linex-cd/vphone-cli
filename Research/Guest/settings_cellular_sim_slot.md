@@ -418,6 +418,26 @@ iso?, number?, radio?, enabled?, voip?, clear?}` (merge-into-config +
 `device.sim.set`; vphoned validates shapes). The page's sim-card panel number
 field is editable (`sim-number`): get fills it, apply sends it (empty clears).
 
+### SIM detail page (2026-12-02, later)
+
+Tapping the SIM row now pushes a detail page. Apple's
+`PSUIDataPlanDetailsController` cannot be used on a baseband-less guest: its
+viewDidLoad dies silently (no crash report; watchdog-style kill after the
+CellularPlanDaemon XPC lookup fails mid-render). Init alone
+(`initWithParentSpecifier:`) is safe; pushing it kills Settings. The internal
+push path also gates on a `controllerLoadAction` SEL property plus a deferred
+bundle-loading delegate answer that the fake row lacks, so wiring
+`detailControllerClass` alone never pushed.
+Solution (`simpane.m`): swizzle `PSSpecifier
+preferenceSpecifierNamed:target:set:get:detail:cell:edit:` to tag SIM rows,
+swizzle `PSListController tableView:didSelectRowAtIndexPath:` and, for tagged
+rows, push a plain UIKit grouped table (`SPDetailVC`) built from simfix config
+(carrier, number, MCC, MNC, ISO, radio, status, slot, default data/voice) via
+the navigation controller. Verified on bundle `2.17.1-local.d443673c`: detail
+pushes with correct values, back navigation returns to the pane, process
+survives (`/tmp/d-custom2.jpg`, `/tmp/d-back.jpg`). The detail reads config at
+open time; reopen to pick up changes.
+
 ### SIM selection checkmark flicker + query app (2026-12-02, evening)
 
 - Tapping the SIM row's check (select as default data/voice) flashes then reverts:
