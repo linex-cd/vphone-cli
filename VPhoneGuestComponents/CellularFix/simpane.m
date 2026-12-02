@@ -16,6 +16,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -626,8 +627,10 @@ static BOOL spShowDataPlanOnly(id self, SEL cmd) {
 - (Class)detailControllerClass;
 @end
 
-@interface PSListController : NSObject
+@interface PSListController : UIViewController
 - (id)specifierAtIndexPath:(id)indexPath;
+- (void)showController:(id)controller;
+- (id)initWithParentSpecifier:(id)specifier;
 @end
 
 static id (*spOrigPrefSpec)(id, SEL, id, id, SEL, SEL, Class, long long, Class);
@@ -651,14 +654,27 @@ static id spPrefSpec(id self, SEL cmd, id name, id target, SEL set, SEL get,
 // does the tapped specifier carry?
 static void (*spOrigDidSelect)(id, SEL, id, id);
 static void spDidSelect(id self, SEL cmd, id tv, id indexPath) {
+    PSListController *lc = (PSListController *)self;
     id spec = nil;
     if ([self respondsToSelector:@selector(specifierAtIndexPath:)])
         spec = [self performSelector:@selector(specifierAtIndexPath:) withObject:indexPath];
     NSString *ident = [spec valueForKey:@"identifier"];
     Class dc = [spec detailControllerClass];
     spLog([NSString stringWithFormat:@"pane didSelect ident=%@ detail=%@", ident, dc]);
+    id topBefore = lc.navigationController.topViewController;
     if (spOrigDidSelect)
         spOrigDidSelect(self, cmd, tv, indexPath);
+    // The internal push path gates on controllerLoadAction / deferred bundle
+    // loading, which the fake SIM row lacks; push the wired detail ourselves
+    // when the original handling left the navigation stack unchanged.
+    if (dc && lc.navigationController.topViewController == topBefore &&
+        [dc instancesRespondToSelector:@selector(initWithParentSpecifier:)]) {
+        id vc = ((id (*)(id, SEL, id))objc_msgSend)([dc alloc], @selector(initWithParentSpecifier:), spec);
+        if (vc) {
+            spLog([NSString stringWithFormat:@"pane manual push %@", dc]);
+            [(PSListController *)self showController:vc];
+        }
+    }
 }
 
 // selectSpecifier: is the gate that turns a tapped row into a detail
@@ -669,8 +685,8 @@ static id spSelectSpecifier(id self, SEL cmd, id spec) {
     id r = spOrigSelectSpecifier ? spOrigSelectSpecifier(self, cmd, spec) : nil;
     if (!r && [spec respondsToSelector:@selector(detailControllerClass)]) {
         Class dc = [spec detailControllerClass];
-        if (dc && [dc instancesRespondToSelector:@selector(initWithSpecifier:)]) {
-            r = [[dc alloc] performSelector:@selector(initWithSpecifier:) withObject:spec];
+        if (dc && [dc instancesRespondToSelector:@selector(initWithParentSpecifier:)]) {
+            r = ((id (*)(id, SEL, id))objc_msgSend)([dc alloc], @selector(initWithParentSpecifier:), spec);
             spLog([NSString stringWithFormat:@"pane selectSpecifier fallback %@", dc]);
         }
     }
