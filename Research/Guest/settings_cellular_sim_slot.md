@@ -70,6 +70,21 @@ make IOKit match baseband drivers that probe nonexistent hardware — unsafe to
 ship without careful driver-stubbing. That, plus the SimFix async-SPI pane work,
 is the remaining RE.
 
+## SimFix CT-surface extension (2026-12-02): also not the gate
+
+Extended `libsimfix` to swizzle `descriptors` and `dataServiceIdentifier`
+(returning the simulated service), deployed via `environment.install` + reboot
+(`pid=301 Preferences … hooked` confirms load). **No `Descriptors` /
+`DataServiceIdentifier` hits from Preferences** and the row is still absent. So
+the cellular visibility gate is NOT on `CTTelephonyNetworkInfo`'s public getters,
+nor `descriptors`/`dataServiceIdentifier`, nor `/product/has-baseband`, nor
+MG-from-the-standalone-binary. It lives deeper: the cache-internal
+`CellularDataListItemProvider` / `CellularTelephonyStateProvider` (netRB /
+CommCenter SIM service) or a private CT class. Identifying it requires
+disassembling the provider's visibility path (arm64e Swift in `Preferences`) or
+the CommCenter SIM-status service — the remaining RE. The descriptors hooks are
+kept (harmless, correct for apps that do read them).
+
 ## Pane content: selectors discovered (for the SimFix extension)
 
 No `CTSimRuntime` / `CTSIMRuntime` / `CTSimRecords` class exists. The pane's data

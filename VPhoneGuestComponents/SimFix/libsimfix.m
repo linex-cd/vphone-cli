@@ -239,6 +239,30 @@ static id vpServiceRadio(id self, SEL _cmd) {
     return @{VP_SIM_SERVICE_KEY: vpConfigString(config, @"RadioAccessTechnology", VP_SIM_DEFAULT_RADIO)};
 }
 
+// Settings' cellular provider (in the shared cache) gates the Cellular row on
+// the service descriptors / data service identifier, not on the public carrier
+// getters above. With no baseband both are nil and the row (and SIM slot) is
+// dropped. Answer them with the simulated service so the row appears.
+static VPIdIMP vpOriginalDescriptors;
+static VPIdIMP vpOriginalDataServiceIdentifier;
+
+static id vpDescriptors(id self, SEL _cmd) {
+    VP_HIT("Descriptors");
+    NSDictionary *config = vpCopyConfig();
+    if (!config)
+        return vpOriginalDescriptors ? vpOriginalDescriptors(self, _cmd) : nil;
+    id carrier = vpFakeCarrier();
+    return carrier ? @{VP_SIM_SERVICE_KEY: carrier} : @{};
+}
+
+static id vpDataServiceIdentifier(id self, SEL _cmd) {
+    VP_HIT("DataServiceIdentifier");
+    NSDictionary *config = vpCopyConfig();
+    if (!config)
+        return vpOriginalDataServiceIdentifier ? vpOriginalDataServiceIdentifier(self, _cmd) : nil;
+    return VP_SIM_SERVICE_KEY;
+}
+
 // MARK: - Install
 
 static void vpSwizzle(Class cls, const char *selectorName, IMP replacement, void *original) {
@@ -267,6 +291,8 @@ static void vpInstall(void) {
     vpSwizzle(info, "serviceSubscriberCellularProviders", (IMP)vpProviders, &vpOriginalProviders);
     vpSwizzle(info, "currentRadioAccessTechnology", (IMP)vpRadio, &vpOriginalRadio);
     vpSwizzle(info, "serviceCurrentRadioAccessTechnology", (IMP)vpServiceRadio, &vpOriginalServiceRadio);
+    vpSwizzle(info, "descriptors", (IMP)vpDescriptors, &vpOriginalDescriptors);
+    vpSwizzle(info, "dataServiceIdentifier", (IMP)vpDataServiceIdentifier, &vpOriginalDataServiceIdentifier);
     vpSwizzle(carrier, "carrierName", (IMP)vpCarrierName, &vpOriginalCarrierName);
     vpSwizzle(carrier, "mobileCountryCode", (IMP)vpMCC, &vpOriginalMCC);
     vpSwizzle(carrier, "mobileNetworkCode", (IMP)vpMNC, &vpOriginalMNC);
