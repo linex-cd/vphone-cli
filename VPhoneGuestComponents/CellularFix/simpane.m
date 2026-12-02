@@ -637,9 +637,16 @@ static id (*spOrigPrefSpec)(id, SEL, id, id, SEL, SEL, Class, long long, Class);
 static id spPrefSpec(id self, SEL cmd, id name, id target, SEL set, SEL get,
                      Class detail, long long cell, Class edit) {
     id r = spOrigPrefSpec ? spOrigPrefSpec(self, cmd, name, target, set, get, detail, cell, edit) : nil;
-    if (r && !detail && [name isKindOfClass:[NSString class]]) {
+    if (r && [name isKindOfClass:[NSString class]]) {
         NSString *carrier = spStr(@"CarrierName", @"Carrier");
-        if ([name isEqualToString:carrier] || [name containsString:@"SIM"]) {
+        if ([name isEqualToString:carrier] || [name containsString:@"SIM"] ||
+            [name containsString:@"选项"] || [name containsString:@"Options"]) {
+            NSString *props = [[r valueForKey:@"properties"] description];
+            if (props.length > 300)
+                props = [props substringToIndex:300];
+            spLog([NSString stringWithFormat:@"pane row %@ detail=%@ props=%@", name, detail, props]);
+        }
+        if (!detail && ([name isEqualToString:carrier] || [name containsString:@"SIM"])) {
             Class dc = objc_getClass("PSUIDataPlanDetailsController");
             if (dc) {
                 [r setDetailControllerClass:dc];
@@ -661,36 +668,8 @@ static void spDidSelect(id self, SEL cmd, id tv, id indexPath) {
     NSString *ident = [spec valueForKey:@"identifier"];
     Class dc = [spec detailControllerClass];
     spLog([NSString stringWithFormat:@"pane didSelect ident=%@ detail=%@", ident, dc]);
-    id topBefore = lc.navigationController.topViewController;
     if (spOrigDidSelect)
         spOrigDidSelect(self, cmd, tv, indexPath);
-    // The internal push path gates on controllerLoadAction / deferred bundle
-    // loading, which the fake SIM row lacks; push the wired detail ourselves
-    // when the original handling left the navigation stack unchanged.
-    if (dc && lc.navigationController.topViewController == topBefore &&
-        [dc instancesRespondToSelector:@selector(initWithParentSpecifier:)]) {
-        id vc = ((id (*)(id, SEL, id))objc_msgSend)([dc alloc], @selector(initWithParentSpecifier:), spec);
-        if (vc) {
-            spLog([NSString stringWithFormat:@"pane manual push %@", dc]);
-            [(PSListController *)self showController:vc];
-        }
-    }
-}
-
-// selectSpecifier: is the gate that turns a tapped row into a detail
-// controller; for the fake SIM row it answers nil. Instantiate the wired
-// detail controller ourselves so showController: pushes it.
-static id (*spOrigSelectSpecifier)(id, SEL, id);
-static id spSelectSpecifier(id self, SEL cmd, id spec) {
-    id r = spOrigSelectSpecifier ? spOrigSelectSpecifier(self, cmd, spec) : nil;
-    if (!r && [spec respondsToSelector:@selector(detailControllerClass)]) {
-        Class dc = [spec detailControllerClass];
-        if (dc && [dc instancesRespondToSelector:@selector(initWithParentSpecifier:)]) {
-            r = ((id (*)(id, SEL, id))objc_msgSend)([dc alloc], @selector(initWithParentSpecifier:), spec);
-            spLog([NSString stringWithFormat:@"pane selectSpecifier fallback %@", dc]);
-        }
-    }
-    return r;
 }
 
 static void spWireDetail(void) {
@@ -707,11 +686,6 @@ static void spWireDetail(void) {
     if (dm) {
         spOrigDidSelect = (void (*)(id, SEL, id, id))method_getImplementation(dm);
         method_setImplementation(dm, (IMP)spDidSelect);
-    }
-    Method sm = class_getInstanceMethod(plc, sel_registerName("selectSpecifier:"));
-    if (sm) {
-        spOrigSelectSpecifier = (id (*)(id, SEL, id))method_getImplementation(sm);
-        method_setImplementation(sm, (IMP)spSelectSpecifier);
     }
 }
 
