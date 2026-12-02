@@ -115,6 +115,15 @@ extension GuestAPI {
                 throw GuestAPIError.invalidRequest("name must be a string or null")
             }
             return try setDeviceName(name as? String)
+        case .deviceSimGet:
+            return deviceSimState()
+        case .deviceSimSet:
+            // An absent or null config removes the file: apps see no SIM again.
+            let config = params["config"].flatMap { $0 is NSNull ? nil : $0 }
+            guard config == nil || config is [String: Any] else {
+                throw GuestAPIError.invalidRequest("config must be an object or null")
+            }
+            return try setDeviceSim(config as? [String: Any])
         case .deviceIoreg:
             return try GuestAPIError.inBandFailure(
                 ioregistry(plane: optionalString(params, "plane") ?? "IOService"), as: { .operationFailed($0) },
@@ -802,6 +811,97 @@ extension GuestAPI {
         }
         // World-readable: the hooks only ever read it.
         chmod(deviceNameConfigPath, 0o644)
+    }
+}
+
+// MARK: - SIM simulation
+
+/// The config libsimfix.m reads in every app. The hook checks the file on each
+/// CoreTelephony read and re-reads it when the stamp changes, so a write here
+/// reaches running apps without a relaunch. The file's presence is the patch's
+/// on switch only in combination with libsimfix.dylib being installed
+/// (system-apps-exp-sim_card); without the library the config is inert.
+extension GuestAPI {
+    /// Must match `VP_SIM_CONFIG_PATH` in `VPhoneGuestComponents/SimFix/libsimfix.m`.
+    static let deviceSimConfigPath = "/var/db/vphone/simfix.plist"
+
+    /// `{config}`: the stored SIM config, or null when apps see no SIM.
+    static func deviceSimState() -> [String: Any] {
+        ["config": storedDeviceSim() ?? NSNull()]
+    }
+
+    /// Store `config`, or with nil remove it. Returns the state plus `changed`.
+    static func setDeviceSim(_ config: [String: Any]?) throws -> [String: Any] {
+        if let config {
+            try validateDeviceSim(config)
+        }
+        let changed = !NSDictionary(dictionary: storedDeviceSim() ?? [:]).isEqual(config ?? [:])
+        if changed {
+            try writeDeviceSim(config)
+        }
+        var state = deviceSimState()
+        state["changed"] = changed
+        return state
+    }
+
+    /// Type and shape checks only; the hook treats missing fields as defaults.
+    private static func validateDeviceSim(_ config: [String: Any]) throws {
+        func string(_ key: String, max: Int) throws -> String? {
+            guard let value = config[key] else { return nil }
+            guard let s = value as? String, !s.isEmpty, s.utf8.count <= max else {
+                throw GuestAPIError.invalidRequest("\(key) must be a non-empty string of at most \(max) UTF-8 bytes")
+            }
+            return s
+        }
+        if let enabled = config["Enabled"], !(enabled is Bool || enabled is NSNumber) {
+            throw GuestAPIError.invalidRequest("Enabled must be a boolean")
+        }
+        _ = try string("CarrierName", max: 64)
+        if let mcc = try string("MCC", max: 3), mcc.count != 3 || !mcc.allSatisfy(\.isNumber) {
+            throw GuestAPIError.invalidRequest("MCC must be exactly 3 digits")
+        }
+        if let mnc = try string("MNC", max: 3), !(2...3).contains(mnc.count) || !mnc.allSatisfy(\.isNumber) {
+            throw GuestAPIError.invalidRequest("MNC must be 2 or 3 digits")
+        }
+        if let iso = try string("ISOCountry", max: 2), iso.count != 2 || !iso.allSatisfy(\.isLetter) {
+            throw GuestAPIError.invalidRequest("ISOCountry must be exactly 2 letters")
+        }
+        _ = try string("RadioAccessTechnology", max: 64)
+        if let voip = config["AllowsVOIP"], !(voip is Bool || voip is NSNumber) {
+            throw GuestAPIError.invalidRequest("AllowsVOIP must be a boolean")
+        }
+    }
+
+    private static func storedDeviceSim() -> [String: Any]? {
+        guard let data = FileManager.default.contents(atPath: deviceSimConfigPath),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return nil }
+        return plist
+    }
+
+    /// Replaces the file in one rename, which is what the hook's stamp check
+    /// expects, or removes it.
+    private static func writeDeviceSim(_ config: [String: Any]?) throws {
+        guard let config else {
+            if unlink(deviceSimConfigPath) != 0, errno != ENOENT {
+                throw GuestAPIError.operationFailed("Could not remove \(deviceSimConfigPath): \(String(cString: strerror(errno)))")
+            }
+            return
+        }
+        let directory = (deviceSimConfigPath as NSString).deletingLastPathComponent
+        do {
+            try FileManager.default.createDirectory(
+                atPath: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o755],
+            )
+            let data = try PropertyListSerialization.data(fromPropertyList: config, format: .binary, options: 0)
+            try data.write(to: URL(fileURLWithPath: deviceSimConfigPath), options: .atomic)
+        } catch {
+            throw GuestAPIError.operationFailed("Could not write \(deviceSimConfigPath): \(error.localizedDescription)")
+        }
+        // World-readable: the hooks only ever read it.
+        chmod(deviceSimConfigPath, 0o644)
     }
 }
 

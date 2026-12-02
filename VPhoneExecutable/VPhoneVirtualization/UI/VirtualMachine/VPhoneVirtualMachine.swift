@@ -431,14 +431,31 @@ class VPhoneVirtualMachine: NSObject, VZVirtualMachineDelegate {
 
     // MARK: - Battery
 
+    /// Last charge/connectivity the menus or the control socket applied, so a
+    /// read or a partial update keeps the rest. Defaults match the config.
+    var batteryCharge = 100.0
+    var batteryConnectivity = 1
+
     /// Update the synthetic battery charge and connectivity at runtime.
     /// - Parameters:
     ///   - charge: Battery percentage (0.0–100.0).
     ///   - connectivity: 1 = charging, 2 = disconnected.
     func setBattery(charge: Double, connectivity: Int) {
+        batteryCharge = charge
+        batteryConnectivity = connectivity
         guard let source = batterySource else { return }
         Dynamic(source).setCharge(charge)
         Dynamic(source).setConnectivity(connectivity)
+    }
+
+    /// The synthetic battery as this VM last set it (not what the guest read).
+    var batteryStatus: [String: Any] {
+        [
+            "supported": batterySource != nil,
+            "charge": batteryCharge,
+            "connectivity": batteryConnectivity,
+            "note": "what the VM last set; the guest may read through the BatteryHealthFix answers",
+        ]
     }
 
     // MARK: - Network

@@ -34,6 +34,7 @@ not there yet.
 | `{"t":"rpc","method":"<vphoned method>","params":{…}}` | Calls any vphoned method; see [rpc-methods](rpc-methods.md) |
 | `{"t":"push","local":"/abs/host/file","path":"/abs/guest/file","mode":"755"}` | Streams a Mac file into the guest, any size. A `path` ending in `/` keeps the file's name; `mode` defaults to the Mac file's permissions. `result` has `path`, `local`, `size` |
 | `{"t":"pull","path":"/abs/guest/file","local":"/abs/host/file"}` | Streams a guest file to the Mac; `local` may be a folder. Written beside `local` and renamed when complete |
+| `{"t":"battery","charge":50,"connectivity":2}` | Moves the VM's synthetic battery (what the Battery menu sets); `charge` 0–100, `connectivity` 1 = charging, 2 = disconnected; omit either to keep it, no fields reads the last set |
 | `{"t":"shell","program":"bash","cols":120,"rows":40}` | Hands the connection to a terminal in the guest (see below). `program` unset runs vphoned's own JavaScript session, which needs nothing installed |
 
 Unknown `t`, or missing fields, give `{"ok":false,"error":"…"}`.

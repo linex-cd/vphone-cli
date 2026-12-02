@@ -4324,6 +4324,7 @@ out what they assume about its hardware; the measurements are in
 | Patch | Component | Effect |
 | --- | --- | --- |
 | `devicetree-cfw-product_audio_microphone_array` (new) | Every guest's DeviceTree, `fw patch` | Removes `supports-spatial-audio-capture` and `supports-audio-mix` from `/product/audio` (`DeviceTreePatcher.removeMicrophoneArrayClaims(from:)`). With them iOS 27's Voice Memos records through the four-microphone spatial route and the recording is silent. |
+| `devicetree-cfw-product_has_baseband` (new, 2026-12-02) | Every guest's DeviceTree, `fw patch` | Copies the board's `/product/has-baseband` (=1) into the guest (`copiedProductProperties`). The VM tree lacked it, MobileGestalt read cellular absent, and Settings dropped the Cellular row and the SIM slot under it. Restoring the capability brings the row back; pane SIM content still needs the SimFix async-SPI extension. See `Research/Guest/settings_cellular_sim_slot.md`. |
 | `preboot-cfw-devicetree_microphone_array` (new) | Restored Preboot `devicetree.img4`, `cfw install` and `cfw update-environment`, every guest | The same removal for a VM patched before it (`vphone-cli cfw patch-dt-microphone-array`). |
 | `system-virtualaudio-cfw-microphone_graph_chains` (new) | `/Library/Audio/Tunings/<AID>/VAD/graph_configurations.plist` and each `*_mic*_measurement.austrip` beside it | Every `<mic>_general` configuration with a `<mic>_measurement` sibling takes the sibling's `graph`, `austrip` and `propstrip` (`patch-virtualaudio-microphone-chains`), and every AUNBandEQ in those strips has its global gain set to 0 dB (`patch-virtualaudio-microphone-gain`; +18 dB on `bottom_mic_measurement`). A set with no such pair is left alone. |
 | `system-virtualaudio-cfw-speaker_raw_chains` (new) | `/Library/Audio/Tunings/<AID>/VAD/graph_configurations.plist` | Every `speaker_*` configuration other than `speaker_raw` and `speaker_measurement` takes `speaker_raw`'s `graph`, `austrip`, `propstrip` and `volumeCommands` (`patch-virtualaudio-speaker-raw`). A set with no `speaker_raw` is left alone. |
@@ -7889,3 +7890,26 @@ starts the kernel, so `IM4PHandler` keeps them. Not known: whether a host before
 macOS 27.2 stops the same way. cloudOS 18.5 (22F76) and 18.6 (22G86) each
 match one site, 26.1 (23B85) and 26.4 (23E5207q) none; the other 18.x SPTMs
 were not read.
+
+> **SIM card simulation is selectable (2026-11-27).**
+> `system-apps-exp-sim_card` (`libsimfix.dylib`) is a new guest declaration,
+> off in `standard` (blocked), on in `experimental`, blocked in the TV preset
+> list alongside the other iOS-only app hooks. `cfw install` and
+> `cfw update-environment` install or remove `/usr/lib/libsimfix.dylib` per the
+> current selection; removal is the revert (the pristine state is absence, no
+> `.bak`). SystemHook dlopens it into every app (`vpIsAppPath`), the same route
+> as `libsigninfix`; a missing library is skipped, so removal takes effect on
+> the next app launch. The dylib swizzles the public CoreTelephony getters
+> (`CTTelephonyNetworkInfo` subscriber/providers/radio, `CTCarrier`'s five
+> properties) because CoreTelephony lives in the dyld shared cache, which
+> interposing does not rebind. Answers come from `/var/db/vphone/simfix.plist`,
+> written atomically by the new `device.sim.set`/`device.sim.get` RPCs and
+> re-read on a stamp change per call (the DeviceName pattern), so a host-side
+> change reaches running apps without a relaunch; absent or `Enabled=false`
+> config passes every call through to the original IMP. Baseline measured on
+> Pear (iPhone17,3, iOS 27.0.1 24A446): CommCenter runs (kept alive by the
+> service profile) but reports no subscriber — `serviceSubscriberCellularProviders`
+> empty, `currentRadioAccessTechnology` null, `subscriberCellularProvider` nil.
+> Scope is API-level presence only: no radio registration, SMS or calls;
+> Settings' cellular rows stay hidden by the device tree's absent baseband.
+> No binary patch sites: this entry adds a file, it rewrites no Apple bytes.

@@ -15,6 +15,7 @@ hook and MISFix filter plists, and the GPU provenance note:
 | Device name pin | `devicename/libdevicename.dylib` |
 | Settings suggestions filter | `prefsfix/libprefsfix.dylib` |
 | Sign-in sheet filter | `signinfix/libsigninfix.dylib` |
+| SIM card simulation | `simfix/libsimfix.dylib` |
 | iOS 16 desktop bring-up | `ios16desktop/libvphoneios16desktop.dylib`, `ios16migration/libvphoneios16migration.dylib` |
 | iOS 17 desktop bring-up | `ios17desktop/libvphoneios17desktop.dylib` |
 | Virtual gyroscope | `gyroscope/libvphonegyro.dylib` |
@@ -64,6 +65,13 @@ ElleKit owns tweak selection and loading. It logs PID and executable path to
 `/var/mobile/Library/Caches/vphone-systemhook.log`, falling back to the app's
 own `Library/Caches` when sandboxed.
 `DISABLE_TWEAKS=1` and the safe-mode flags skip injection.
+The SIM simulation (`system-apps-exp-sim_card`, off in `standard`) loads
+`libsimfix.dylib` into every app. It swizzles the public CoreTelephony getters
+to answer from `/var/db/vphone/simfix.plist`, which `device.sim.set` writes and
+the hook re-reads on a stamp change, so apps see a SIM and carrier without a
+relaunch; absent or disabled config passes through to the real no-SIM answers.
+API-level presence only — no radio, SMS or calls. See
+`Research/0_binary_patch_comparison.md` (2026-11-27).
 While a bootstrap is installed, both spawn hooks also triple the jetsam memory
 limits a spawn carries, with Dopamine's exclusions, and restore the caller's
 attributes afterwards (`Shared/JetsamLimits.h`).

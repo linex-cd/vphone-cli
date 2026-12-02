@@ -203,6 +203,10 @@ static int vpExecve(const char *path, char *const argv[], char *const envp[]) {
 // app can present a sign-in sheet. Self-gates on each class being present.
 // See SignInFix/libsigninfix.m.
 #define VP_SIGNIN_FIX "/usr/lib/libsigninfix.dylib"
+// SIM presence/carrier simulation. Loaded into every app; swizzles the public
+// CoreTelephony getters to answer from /var/db/vphone/simfix.plist. Inert while
+// the config is absent or disabled. See SimFix/libsimfix.m.
+#define VP_SIM_FIX "/usr/lib/libsimfix.dylib"
 
 // The one UIKit process measured creating a CHHapticEngine without first
 // asking CoreHaptics whether the hardware exists. Suffix-matched, like the
@@ -334,6 +338,10 @@ __attribute__((constructor)) static void vpLogProcess(void) {
     // above, so background AuthKit auth is untouched).
     if (vpIsAppPath(path))
         vpLoadLibrary("signin-fix", VP_SIGNIN_FIX);
+    // SIM simulation self-gates on its config file; apps read the carrier at
+    // any time, so it rides the same every-app route as the sign-in suppressor.
+    if (vpIsAppPath(path))
+        vpLoadLibrary("sim-fix", VP_SIM_FIX);
     if (vpIsAppPath(path) && vpAttitudeAllowsProcess(path))
         vpLoadLibrary("attitude-hook", VP_ATTITUDE_HOOK);
     if (vpIsAppPath(path) && dlopen(VP_AVFOUNDATION, RTLD_LAZY | RTLD_NOLOAD))

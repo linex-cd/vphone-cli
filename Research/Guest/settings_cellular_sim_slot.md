@@ -1,0 +1,107 @@
+# Showing the Cellular / SIM-slot row in Settings (iPhone guest)
+
+Status 2026-12-02: **investigated, not yet shipped.** Goal: make Settings show the
+Cellular row and a populated SIM slot (carrier from `device.sim.set`), the way a
+real iPhone does. Today both are absent on research guests.
+
+## What gates the row (verified live, Pear-clone3, iOS 27.0.1)
+
+- The iPhone main list is SwiftUI `SettingsApp` providers, not `Sidebar124.plist`
+  (that plist is the iPad/Mac sidebar and has no cellular entry either).
+- `Preferences` (standalone arm64e Mach-O) carries
+  `_TtC11SettingsApp28CellularDataListItemProvider` and
+  `CellularTelephonyStateProvider`; the visibility metadata references
+  `OS_MobileGestalt` (`ySo16OS_MobileGestaltCSbG…capability_…hideWhen…`).
+- The row is dropped because the capability reads **false**: the research device
+  tree has no baseband/SIM hardware. This is the same device-tree
+  capability-absent mechanism the 2026-10 row-hiding work relies on
+  (`signin_and_vm_feature_hiding.md`), just in the opposite direction.
+- `OS_MobileGestalt` ObjC surface is only `init / overrides / setOverrides: /
+  log / setLog:` — no capability getter to swizzle.
+
+## Negative result: dyld interpose does NOT reach the gate
+
+Built `mglog.dylib` / `mgforce.dylib` (interpose `MGCopyAnswer` /
+`MGGetBoolAnswer`, the latter forced `true`), installed as
+`libbatteryhealthfix.dylib` via `environment.install` (staging
+`/var/root/Library/Caches/vphone-environment`), rebooted, relaunched Settings.
+**No interpose log and no row change.** The visibility decision runs inside the
+shared cache (SettingsApp → MobileGestalt, cache-to-cache), which dyld
+`__interpose` cannot rebind — exactly the caveat in
+`settings_app_row_hiding.md`. `/usr/lib` is read-only to `push`; only
+`environment.install` (root) can replace an injected library, and a reboot is
+required for launchdhook to remap it.
+
+**Consequence:** the only sanctioned lever for the row is the **device tree**
+(add the cellular/SIM capability property so MobileGestalt answers true), via the
+cfw device-tree patchers (`DeviceTreeResearchBoardConversion.swift`,
+`FirmwareDeviceTreePatchSet.swift`).
+
+## The gate property, found (2026-12-02)
+
+Decoded the real `DeviceTree.d47ap.im4p` and the VM `DeviceTree.vphone600ap.im4p`
+(IM4P payload is **LZFSE** `bvx2`, not LZVN; decoded in-guest with iOS
+`compression_decode_buffer(COMPRESSION_LZFSE=0x801)`, probe `proxy-build/lzvntry.c`).
+Diff of `/product`:
+
+- real D47 has `has-baseband` = 1, plus `baseband` nodes and `CSIM`;
+- the VM tree has **none** of these.
+
+`has-baseband` is the cellular capability MobileGestalt reports. Implemented the
+row lever on the `fw patch` path: `("has-baseband", cellularCapabilityPatch)` added
+to `DeviceTreeGuestDevicePatches.copiedProductProperties`, declared as
+`devicetree-cfw-product_has_baseband` in `FirmwareDeviceTreePatchSet`, recorded in
+`0_binary_patch_comparison.md`. New restores get it. **Existing machines** need the
+preboot/`cfw update-environment` re-apply (mirror
+`preboot-cfw-devicetree_microphone_array`), not yet wired.
+
+## Live result (2026-12-02, Pear-clone3): flag alone is NOT sufficient
+
+Deployed `2.17.1-local.a8dc764f`, `cfw update-environment` applied the repair
+(`[+] product/has-baseband: 'absent' -> '01000000'`), rebooted, relaunched
+Settings. **The Cellular row is still absent.** Live IORegistry probe
+(`proxy-build/ioprop.c`) confirms `IODeviceTree:/product/has-baseband = 01000000`
+IS loaded at boot — so the preboot repair is the boot source and the flag is
+present, yet MobileGestalt's cellular capability does not flip. The gate reads
+**baseband hardware presence**, not the flag: the real D47 tree carries
+`baseband` as an `arm-io` child plus a `CSIM` node (`compatible = iop,ascwrap-v6`,
+an ASC/UART wrap for the modem), both absent on the VM. Faking those nodes would
+make IOKit match baseband drivers that probe nonexistent hardware — unsafe to
+ship without careful driver-stubbing. That, plus the SimFix async-SPI pane work,
+is the remaining RE.
+
+## Pane content: selectors discovered (for the SimFix extension)
+
+No `CTSimRuntime` / `CTSIMRuntime` / `CTSimRecords` class exists. The pane's data
+path is the async CoreTelephony SPI on `CTTelephonyNetworkInfo` plus a
+CommCenter/netRB telephony-state provider:
+
+- `getCarrierName:forContext:withError:`
+- `getMobileCountryCode:andIsoCountryCode:forContext:withError:`
+- `getMobileNetworkCode:forContext:withError:`
+- `getAllowsVOIP:forContext:withError:`
+- `descriptors`, `dataServiceIdentifier`, `serviceCurrentRadioAccessTechnology`
+- Settings strings: `getSIMStatus:completion:`, `simIsMissing`, `simIsRequired`,
+  `basebandRadioModuleIsDead`, `CellularTelephonyStateProvider` (netRBClient).
+
+SimFix is already injected into Settings (`pid=… Preferences … hooked`) and
+swizzles the *public* getters, but the row gate does not consult them, and the
+pane uses the async SPI above — so a SIM slot additionally needs those hooked
+and a SIM record faked (no baseband ⇒ CommCenter reports none).
+
+## Plan (two layers, both require bundle rebuild + per-machine update + reboot)
+
+1. Row: **done on the `fw patch` path** — `has-baseband` copied via
+   `copiedProductProperties`, declared `devicetree-cfw-product_has_baseband`.
+   Blob-level helpers for re-patching an already-restored VM exist
+   (`DeviceTreePatcher.setHasBaseband(from:)`,
+   `CustomFirmwarePostRestoreDeviceTree.withHasBaseband(_:/at:)`), but the
+   `cfw patch-dt-has-baseband` verb + `repairGroup` + `prebootRepairs` + preset /
+   catalog registration are **not yet wired**, so existing machines (clone3,
+   newphone) do not get it from `cfw update-environment` yet.
+2. Pane: extend `libsimfix` to answer the async CT SPI and `getSIMStatus:` with a
+   simulated SIM built from `/var/db/vphone/simfix.plist`. Not started.
+
+Probes kept in `proxy-build/`: `mgprobe.c`, `mgclass.c`, `simclass.c`,
+`mglog.c`, `mgforce.c` (arm64e, ad-hoc signed). Original
+`libbatteryhealthfix.dylib` restored on Pear-clone3 after the experiment.

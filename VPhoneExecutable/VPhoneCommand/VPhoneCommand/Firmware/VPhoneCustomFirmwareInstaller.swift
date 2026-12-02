@@ -1971,6 +1971,7 @@ struct VPhoneCustomFirmwareInstaller {
         for (identifier, library) in [
             (FirmwareGuestSystemPatchSet.followUpGroups, "libprefsfix.dylib"),
             (FirmwareGuestSystemPatchSet.signInSheets, "libsigninfix.dylib"),
+            (FirmwareGuestSystemPatchSet.simCard, "libsimfix.dylib"),
             (FirmwareGuestSystemPatchSet.gyroscope, "libvphonegyro.dylib"),
             (FirmwareGuestSystemPatchSet.accelerometer, "libvphoneaccelerometer.dylib"),
             (FirmwareGuestSystemPatchSet.attitude, "libvphoneattitude.dylib"),
@@ -4246,6 +4247,7 @@ struct VPhoneCustomFirmwareInstaller {
         repairGroup.append((FirmwareGuestSystemPatchSet.prebootHaptics, "patch-dt-haptics", []))
         repairGroup.append((FirmwareGuestSystemPatchSet.ios16EphemeralStorage, "patch-dt-ios16-ephemeral", []))
         repairGroup.append((FirmwareGuestSystemPatchSet.prebootMicrophoneArray, "patch-dt-microphone-array", []))
+        repairGroup.append((FirmwareGuestSystemPatchSet.prebootHasBaseband, "patch-dt-has-baseband", []))
         let repairsOn = repairGroup.filter { enabled($0.id) }
         for off in repairGroup where !enabled(off.id) {
             print("  [·] \(off.id): off in the current selection")

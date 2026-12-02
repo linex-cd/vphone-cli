@@ -571,6 +571,33 @@ public enum CustomFirmwarePostRestoreDeviceTree {
         return (serializeNode(root), records, delta)
     }
 
+    /// `blob` with `/product/has-baseband` (=1) added when absent, through
+    /// `DeviceTreePatcher.setHasBaseband(from:)`, which fw patch uses for every
+    /// new guest. A tree that already has it comes back unchanged.
+    public static func withHasBaseband(_ blob: Data) throws -> (Data, [Change], Int) {
+        let root = try parseTree(blob, label: "DT")
+        guard let added = DeviceTreePatcher.setHasBaseband(from: root) else {
+            return (blob, [], 0)
+        }
+        let records = [Change(property: "product/\(added.name)", before: "absent", after: added.value.hex)]
+        let delta = 36 + align4(added.value.count)
+        return (serializeNode(root), records, delta)
+    }
+
+    /// Add `/product/has-baseband` to a guest's `devicetree.img4` (or bare
+    /// `.im4p`), in place, so Settings keeps the Cellular row / SIM slot.
+    @discardableResult
+    public static func withHasBaseband(
+        at url: URL,
+        dryRun: Bool = false,
+        verbose: Bool = true,
+    ) throws -> Outcome {
+        try rewrite(at: url, dryRun: dryRun, verbose: verbose) { blob in
+            let (newBlob, changes, delta) = try withHasBaseband(blob)
+            return (newBlob, changes, blob.count + delta)
+        }
+    }
+
     /// Apple's own VM sub-types for foldable boards, by the board's
     /// `target-sub-type`. SpringBoardFoundation's `SBFDevicePoseProvider`
     /// marks the device a VM when MobileGestalt's `TargetSubType` is the VM
