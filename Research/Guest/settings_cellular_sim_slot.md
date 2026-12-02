@@ -384,6 +384,25 @@ main list shows the Cellular row, the pane shows the SIM slot (Vivo / SIM 卡:
 With `device.sim.set {"config":null}` the row disappears again
 (`exp1/ship-disabled.jpg`), confirming the config gate.
 
+### Live config updates (2026-12-02, later)
+
+`simpane.m` stamp-checks simfix.plist on every `spConfig()` call (SimFix's
+stamp pattern); on a host rewrite it drops the per-process fakes, clears
+`PSSimStatusCache` (`clearSubscriptionInfoAndSimStatusCache` /
+`clearSubscriptionContextCache` / `subscriptionInfoDidChange`) and posts
+`PSSimStatusChangedNotification`, so an **open Settings pane follows carrier
+changes without relaunching Preferences**. Phone-number changes never needed
+any restart: the SimFix SPI replacement re-reads the plist per call (verified
+in one running app process: …881 → …882 → …881 with only a refresh tap).
+Guest reboots and resprings are never required for config changes; only apps
+that cache a query at launch need their own relaunch.
+
+The web tool (`~/vios/vphone-webui/server.py`) exposes this as
+`GET /api/sim?machine=…` and `POST /api/sim {machine, carrier?, mcc?, mnc?,
+iso?, number?, radio?, enabled?, voip?, clear?}` (merge-into-config +
+`device.sim.set`; vphoned validates shapes). Bundle
+`2.17.1-local.c684b888` carries the live invalidation.
+
 ### SIM selection checkmark flicker + query app (2026-12-02, evening)
 
 - Tapping the SIM row's check (select as default data/voice) flashes then reverts:

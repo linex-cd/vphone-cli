@@ -19,6 +19,7 @@
 #include <mach-o/dyld.h>
 #include <os/log.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define VP_CONFIG "/var/db/vphone/simfix.plist"
 
@@ -76,7 +77,30 @@ static void spLog(NSString *msg) {
 }
 #define SP_HIT(name) do { static int h_; if (!h_) { h_ = 1; spLog(@"pane hit " name); } } while (0)
 
+static void spInvalidate(void);
+static struct stat spStamp;
+static Boolean spStampValid;
+
 static NSDictionary *spConfig(void) {
+    // Stamp-check like SimFix: when the host rewrites simfix.plist, drop the
+    // per-process fakes and invalidate the pane's caches so an open Settings
+    // pane follows carrier/number changes without a relaunch.
+    struct stat st;
+    Boolean present = stat(VP_CONFIG, &st) == 0;
+    Boolean same = spStampValid && present &&
+        st.st_dev == spStamp.st_dev && st.st_ino == spStamp.st_ino &&
+        st.st_size == spStamp.st_size &&
+        st.st_mtimespec.tv_sec == spStamp.st_mtimespec.tv_sec &&
+        st.st_mtimespec.tv_nsec == spStamp.st_mtimespec.tv_nsec;
+    Boolean wasPresent = spStampValid && spStamp.st_ino != 0;
+    if (!same && (present || wasPresent)) {
+        spStamp = st;
+        spStampValid = true;
+        spInvalidate();
+    } else if (!spStampValid) {
+        spStamp = st;
+        spStampValid = true;
+    }
     NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:@VP_CONFIG];
     if ([d[@"Enabled"] isKindOfClass:[NSNumber class]] && [d[@"Enabled"] boolValue])
         return d;
@@ -95,6 +119,34 @@ static id spInfo;      // CTXPCServiceSubscriptionInfo
 static id spPlan;      // CTCellularPlan
 static id spPlanItem;  // CTCellularPlanItem
 static id spCarrierItem; // CTCellularPlanCarrierItem
+
+@interface PSSimStatusCache : NSObject
++ (instancetype)sharedInstance;
+- (void)clearSubscriptionInfoAndSimStatusCache;
+- (void)clearSubscriptionContextCache;
+- (void)subscriptionInfoDidChange;
+@end
+
+// Drop the per-process fakes and tell the pane its caches are stale; the
+// controller reloads on PSSimStatusChangedNotification, so an open pane picks
+// up a host-side config rewrite without relaunching Preferences.
+static void spInvalidate(void) {
+    spContext = nil;
+    spInfo = nil;
+    spPlan = nil;
+    spPlanItem = nil;
+    spCarrierItem = nil;
+    Class cache = objc_getClass("PSSimStatusCache");
+    if (cache) {
+        PSSimStatusCache *shared = [cache sharedInstance];
+        [shared clearSubscriptionInfoAndSimStatusCache];
+        [shared clearSubscriptionContextCache];
+        [shared subscriptionInfoDidChange];
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"PSSimStatusChangedNotification"
+                                                        object:nil];
+    spLog(@"pane config changed, caches invalidated");
+}
 
 // CTCellularPlan reads iccid off the subscription context; the XPC service
 // class does not implement it in-guest (no baseband ever populates it).
