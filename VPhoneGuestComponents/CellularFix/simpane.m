@@ -225,6 +225,12 @@ static id spCtxDataUsage(id self, SEL cmd) {
 static int spCtxPlanStatus(id self, SEL cmd) {
     return 1;
 }
+// The SIM detail group reads these off the plan item on some paths; the real
+// class only has them on CTCellularPlan. Answer 0 instead of forwarding (a
+// double-returning selector through the id-signature forwarder crashes).
+static double spZeroDate(id self, SEL cmd) {
+    return 0.0;
+}
 
 // The pane reads many optional getters off these objects that a baseband-less
 // guest never populates. Answer unknown selectors with nil/0 instead of
@@ -264,6 +270,12 @@ static void spBuild(void) {
     class_addMethod(ctxCls, sel_registerName("dataUsage"), (IMP)spCtxDataUsage, "@16@0:8");
     class_addMethod(ctxCls, sel_registerName("planStatus"), (IMP)spCtxPlanStatus, "i16@0:8");
     class_addMethod(ctxCls, sel_registerName("status"), (IMP)spCtxPlanStatus, "i16@0:8");
+    Class itemCls0 = objc_getClass("CTCellularPlanItem");
+    if (itemCls0) {
+        class_addMethod(itemCls0, sel_registerName("billingStartDate"), (IMP)spZeroDate, "d16@0:8");
+        class_addMethod(itemCls0, sel_registerName("billingEndDate"), (IMP)spZeroDate, "d16@0:8");
+        class_addMethod(itemCls0, sel_registerName("timestamp"), (IMP)spZeroDate, "d16@0:8");
+    }
     spAddForwarding(ctxCls);
     CTXPCServiceSubscriptionContext *ctx = [[ctxCls alloc] initWithSlot:1];
     if (!ctx)
