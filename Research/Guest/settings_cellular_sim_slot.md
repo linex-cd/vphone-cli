@@ -365,3 +365,26 @@ bundle, `bundle install-local`, per-machine `cfw update-environment`. Update
 `0_binary_patch_comparison.md` when the patch set changes. The `has-baseband` device-tree
 patch already shipped on the `fw patch` path is unnecessary for the row (the interpose
 supersedes it) but harmless; decide whether to keep it for other MG readers.
+
+### SIM selection checkmark flicker + query app (2026-12-02, evening)
+
+- Tapping the SIM row's check (select as default data/voice) flashes then reverts:
+  selection persists through CommCenter / `com.apple.CellularPlanDaemon.xpc`, which does
+  not exist on the guest (lookup fails, NSCocoaErrorDomain 4099). **It does not affect
+  carrier/SIM queries** — those read CoreTelephony getters (SimFix answers them in every
+  app process), independent of which plan is selected.
+- Phone number: `_CTServerConnectionCopyPhoneNumber` EXISTS in guest CoreTelephony.
+  Verified signature (connprobe2): `(conn, CFTypeRef *out, void *context) -> int64`
+  packed error (domain<<32|code); two-arg calls crash (context register garbage).
+  On the guest it returns domain 22 code 1, out nil — no number data source yet.
+  `_CTServerConnectionCopyMobileEquipmentInfo` same shape, domain 19 code 1.
+- Diagnostic app: `~/vios/deviceinfo-app/` (`DeviceInfoApp.swift`, bundle
+  `com.vphone.deviceinfo`), SwiftUI, swiftc arm64-apple-ios16 + ad-hoc sign, IPA installed
+  via `apps.install` (ideviceinstaller now also brew-installed for the installd path).
+  Sections: 设备 (UIDevice/utsname/MGCopyAnswer), 网络 (getifaddrs/reachability/CT radio),
+  Wi-Fi (CaptiveNetwork / WiFiManager / NEHotspotNetwork / SCDynamicStore AirPort),
+  SIM (CTCarrier public getters + private SPI protocols + CTClient getSIMStatus),
+  私有 C SPI (connection copy functions). On clone3 it shows Vivo/724/10/br + LTE
+  (SimFix), en0 192.168.64.5, and Wi-Fi SSID nil from all four sources — guest Wi-Fi is
+  paravirtual and SSID reads are entitlement-gated exactly as on stock iOS.
+  Screenshots: `deviceinfo-app/shot3/5/6/10.jpg`.
