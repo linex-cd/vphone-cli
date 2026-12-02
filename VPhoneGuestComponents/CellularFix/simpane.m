@@ -15,6 +15,7 @@
 
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <os/log.h>
@@ -93,11 +94,11 @@ static NSDictionary *spConfig(void) {
         st.st_mtimespec.tv_sec == spStamp.st_mtimespec.tv_sec &&
         st.st_mtimespec.tv_nsec == spStamp.st_mtimespec.tv_nsec;
     Boolean wasPresent = spStampValid && spStamp.st_ino != 0;
-    if (!same && (present || wasPresent)) {
+    if (spStampValid && !same && (present || wasPresent)) {
         spStamp = st;
-        spStampValid = true;
         spInvalidate();
-    } else if (!spStampValid) {
+    } else if (!spStampValid || !same) {
+        // First read (or a change seen before any pane build): just record it.
         spStamp = st;
         spStampValid = true;
     }
@@ -130,22 +131,27 @@ static id spCarrierItem; // CTCellularPlanCarrierItem
 // Drop the per-process fakes and tell the pane its caches are stale; the
 // controller reloads on PSSimStatusChangedNotification, so an open pane picks
 // up a host-side config rewrite without relaunching Preferences.
+// The cache touch must NOT run synchronously: spConfig can be called from
+// inside +[PSSimStatusCache sharedInstance]'s dispatch_once block (through our
+// swizzled getters), and calling sharedInstance again there deadlocks the once.
 static void spInvalidate(void) {
     spContext = nil;
     spInfo = nil;
     spPlan = nil;
     spPlanItem = nil;
     spCarrierItem = nil;
-    Class cache = objc_getClass("PSSimStatusCache");
-    if (cache) {
-        PSSimStatusCache *shared = [cache sharedInstance];
-        [shared clearSubscriptionInfoAndSimStatusCache];
-        [shared clearSubscriptionContextCache];
-        [shared subscriptionInfoDidChange];
-    }
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"PSSimStatusChangedNotification"
-                                                        object:nil];
-    spLog(@"pane config changed, caches invalidated");
+    spLog(@"pane config changed, fakes dropped");
+    dispatch_async(dispatch_get_main_queue(), ^{
+        Class cache = objc_getClass("PSSimStatusCache");
+        if (cache) {
+            PSSimStatusCache *shared = [cache sharedInstance];
+            [shared clearSubscriptionInfoAndSimStatusCache];
+            [shared clearSubscriptionContextCache];
+            [shared subscriptionInfoDidChange];
+        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"PSSimStatusChangedNotification"
+                                                            object:nil];
+    });
 }
 
 // CTCellularPlan reads iccid off the subscription context; the XPC service
