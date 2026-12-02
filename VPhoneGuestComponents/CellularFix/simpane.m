@@ -614,6 +614,45 @@ static BOOL spShowDataPlanOnly(id self, SEL cmd) {
     return orig;
 }
 
+// MARK: - SIM detail wiring
+//
+// The fake subscription's SIM row is created without a detail controller, so
+// tapping it (or its info accessory) does nothing. Give those rows the real
+// PSUIDataPlanDetailsController; its specifier groups read plan getters that
+// the fakes already answer.
+
+@interface PSSpecifier : NSObject
+- (void)setDetailControllerClass:(Class)cls;
+@end
+
+static id (*spOrigPrefSpec)(id, SEL, id, id, SEL, SEL, Class, long long, Class);
+static id spPrefSpec(id self, SEL cmd, id name, id target, SEL set, SEL get,
+                     Class detail, long long cell, Class edit) {
+    id r = spOrigPrefSpec ? spOrigPrefSpec(self, cmd, name, target, set, get, detail, cell, edit) : nil;
+    if (r && !detail && [name isKindOfClass:[NSString class]]) {
+        NSString *carrier = spStr(@"CarrierName", @"Carrier");
+        if ([name isEqualToString:carrier] || [name containsString:@"SIM"]) {
+            Class dc = objc_getClass("PSUIDataPlanDetailsController");
+            if (dc) {
+                [r setDetailControllerClass:dc];
+                spLog([NSString stringWithFormat:@"pane detail wired for row %@", name]);
+            }
+        }
+    }
+    return r;
+}
+
+static void spWireDetail(void) {
+    Class spec = objc_getClass("PSSpecifier");
+    if (!spec)
+        return;
+    Method m = class_getClassMethod(spec, sel_registerName("preferenceSpecifierNamed:target:set:get:detail:cell:edit:"));
+    if (!m)
+        return;
+    spOrigPrefSpec = (id (*)(id, SEL, id, id, SEL, SEL, Class, long long, Class))method_getImplementation(m);
+    method_setImplementation(m, (IMP)spPrefSpec);
+}
+
 // MARK: - SIM selection persistence
 //
 // Selecting the SIM as default data/voice normally persists through
@@ -755,6 +794,7 @@ static void spInstall(void) {
     spSwizzle(objc_getClass("CTCellularPlanItem"), "isDefaultVoice", (IMP)spIsDefaultVoice, NULL);
     spLoadSelection();
     spStartWatcher();
+    spWireDetail();
     spSwizzle(cig, "initWithListController:groupSpecifier:showCarrierItems:",
               (IMP)spCarrierGroupInit, &spOrigCarrierGroupInit);
     spSwizzle(cig, "initWithListController:groupSpecifier:planManager:ctPlanManager:showCarrierItems:",
