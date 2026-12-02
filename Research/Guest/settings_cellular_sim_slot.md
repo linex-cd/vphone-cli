@@ -1,6 +1,16 @@
 # Showing the Cellular / SIM-slot row in Settings (iPhone guest)
 
-Status 2026-12-02: **investigated, not yet shipped.** Goal: make Settings show the
+Status 2026-12-02 (later session): **SOLVED on Pear-clone3 (experiment dylib, per-launch).**
+The Settings main list shows the Cellular row and the pane shows a populated SIM slot
+("SIM 卡" section, carrier row "Vivo / SIM 卡：活跃" from `device.sim.set`), alongside the
+Cellular Data toggle, data options (roaming), usage and per-app toggles. Evidence:
+`~/vios/proxy-build/simslot/exp1/mainlist2.jpg`, `pane-final.jpg`. The fix is an experiment
+dylib in the `libbatteryhealthfix.dylib` insert slot (`exp1/cellulargate.m` + `ctspy.m` +
+`simpane.m` compiled with BatteryHealthFix); the boot-time environment sync reverts it at
+every reboot, so shipping it in the bundle is the remaining work (see "Ship form" below).
+Original goal statement and earlier negative results follow.
+
+Goal: make Settings show the
 Cellular row and a populated SIM slot (carrier from `device.sim.set`), the way a
 real iPhone does. Today both are absent on research guests.
 
@@ -167,3 +177,191 @@ Start here:
    gate source (baseband/CSIM IOKit node vs MG capability vs CommCenter SIM state).
 3. Only then pick the lever: device-tree baseband/CSIM node addition (risk: driver probes)
    or a Swift binary patch; plus SimFix async-SPI for pane SIM content.
+
+## BREAKTHROUGH (2026-12-02, later session): the row gates are reachable imports
+
+The "interpose cannot reach the gate" and "os_log channel silent" conclusions above were
+**false negatives from interposing the wrong symbols**. `nm -u Preferences-27.0.1.bin`
+shows Preferences imports **none** of `MGCopyAnswer`, `MGGetBoolAnswer`,
+`IOServiceMatching`, `IORegistryEntryFromPath` — the mglog/mgforce/ioklog interpose tables
+had nothing to rebind in the main executable, so silence proved nothing. What Preferences
+DOES import (all main-executable → cache, hence interpose-bindable from a launch-inserted
+dylib, exactly like BatteryHealthFix's shipped `MGGetBoolAnswer` interpose):
+
+- `MobileGestalt_get_cellularDataCapability`, `_telephonyCapability`,
+  `_personalHotspotCapability`, `_supportsSOS`, `_researchFuse`, `_current_device`
+- `_CTServerConnectionGetCellularDataSettings`, `_CTServerConnectionGetRadioModuleIsDead`,
+  `_CTServerConnectionIsUserIdentityModuleRequired`, `_CTServerConnectionCreateOnTargetQueue`
+
+Static decode of the main-list provider builder (function at `0x10011f570`, arm64e):
+
+```
+device = [UIDevice currentDevice]
+if ([device sf_isDeveloperModeEnabled])        -> developer-build path
+else if (![device sf_isCarrierInstall])        -> DROP cellular row   (gate 1, ObjC category)
+else if (MG_get_cellularDataCapability(device)
+         || MG_get_telephonyCapability(device)) -> build cellular provider (gate 2, C)
+else                                            -> DROP
+```
+
+(`sf_isCarrierInstall` / `sf_isDeveloperModeEnabled` are ObjC category methods on UIDevice
+— swizzle-able, unlike the pure-Swift provider classes. Stub decode: `__objc_stubs`
+0x100133140 → selref 0x100183B98 → `sf_isCarrierInstall`; 0x100131da0 → `currentDevice`;
+0x100132620 → `isMultiUser`.) The pane's `CellularTelephonyStateProvider` reads the three
+`_CTServerConnection*` SPIs at 0x10002b9bc / 0x10002baec / 0x10002bc18.
+
+### Experiment 1 (Pear-clone3): forcing the gates SHOWS the row
+
+`proxy-build/simslot/exp1/cellulargate.m` compiled together with BatteryHealthFix and
+installed as `libbatteryhealthfix.dylib` (the Preferences-only insert slot):
+interposes the five MG getters (log original, force cellularData/telephony true, pass the
+rest) and the three CT SPIs (force RadioModuleIsDead / UIMRequired out=0 ret=0, pass
+GetCellularDataSettings), swizzles `-[UIDevice sf_isCarrierInstall]` → YES.
+**Result: the 蜂窝网络 (Cellular) row appears in the Settings main list between Bluetooth
+and Battery, and opens a Cellular pane** (`exp1/mainlist2.jpg`, `exp1/battery1.jpg`).
+The pane currently shows only its description card — SIM slot content is the next phase.
+
+Original answers captured via `logs.syslog {message_contains:"VPCellularGate"}`:
+`sf_isCarrierInstall orig=0`, `cellularDataCapability orig=0` (both gates false),
+`researchFuse orig=0`, `personalHotspotCapability orig=0`, `supportsSOS orig=1`,
+`GetCellularDataSettings ret=0` (CommCenter answers), `GetRadioModuleIsDead
+ret=0x1300000001` (domain 19 code 1 = no baseband), `IsUserIdentityModuleRequired ret=0`.
+telephonyCapability is never consulted once cellularData answers true (|| short-circuit).
+
+### Log channel facts (corrects the handoff)
+
+- **os_log from the inserted dylib WORKS**; capture with `logs.syslog`. The earlier
+  "silent channel" was the wrong-target artifact above.
+- **File logs from Preferences do NOT work**: its `HOME=/var/mobile` (no per-app container
+  env), and the app sandbox denies writes to `/var/mobile/Library/Caches` and
+  `/var/mobile/tmp`; a scan of all 249 app containers' Caches found no vphone logs at all
+  (SimFix's file log is equally dead in Preferences; its earlier "pid=… hooked" sighting
+  must have been os_log). Root daemons' file logs (launchdhook, devicehubfix) are fine.
+- `files.find` is unreliable on this build (returns 0 matches for files that exist);
+  use `files.list`, or `script.eval` with the in-guest JSC probe (`fs.ls/read/write/stat`,
+  `proc.run`, `ObjC`) for scans.
+
+### Boot-time environment sync reverts experiment dylibs
+
+The host VM process re-syncs `/usr/lib` environment libraries from the bundle after each
+boot connection (`VPhoneGuestEnvironment`), so an experiment installed into the
+batteryhealthfix slot is reverted at the next reboot before Preferences launches. This
+explains experiment 1 v1 (installed, rebooted, row absent) vs v2 (installed, relaunched
+without reboot, row present). Verify via `environment.status` hash after boot. Shipping
+therefore requires the fix in the bundle's guest components, not a hand-installed dylib.
+
+### Remaining work (superseded by the solved recipe below)
+
+1. ~~Pane SIM content~~ — done in experiment v27 (see "Pane progress" / "Ship form").
+2. Ship form: see "Ship form (remaining)" at the end of this doc.
+3. Decide whether `personalHotspotCapability` should also be forced (Hotspot row inside
+   the Cellular pane) once pane content lands.
+
+### Pane content RE (2026-12-02, continued): the data chain, mapped
+
+With the row gates forced, the pane opens and renders placard + Cellular Data toggle +
+usage + call time + per-app toggles, but **no SIMs section**. The pane's ObjC machinery
+(all swizzle-able, in cache frameworks; `SettingsCellular.bundle` itself is standalone):
+
+- `PSUICellularController` (SettingsCellularUI) `specifiers` builds groups via
+  `setUpCellularDataOptionsGroup:`, `setUpCellularListGroup:`,
+  `setUpSubscriptionContextMenusGroup:`, `setUpAddPlanGroup:`, …
+- `setUpCellularListGroup:` creates a child `PSUICarrierListController` whose
+  `specifiers` calls `createCarrierItemGroupIfNeeded:` → `PSUICarrierItemGroup`
+  (`specifiersForCarrierItems` reads `carrierItems`, gated by `sf_isiPad` /
+  `isCarrierItemFlowSupported`); `_shouldShowCarrierItemGroup` (PSUICellularController)
+  first reads `[UIDevice sf_isChinaRegionCellularDevice]`.
+- SIM/subscription state: `PSSimStatusCache` (SettingsCellular) fetches
+  `CTXPCServiceSubscriptionInfo` / `CTXPCServiceSubscriptionContext` from
+  `CoreTelephonyClient` (`getSubscriptionInfoWithError:` — nil on VM,
+  `getActiveContextsWithCallback:`, `getSubscriptionInfo:`), and per-context SIM status
+  via `getSIMStatus:error:` (nil + NSPOSIXErrorDomain 19 on VM). Status vocabulary:
+  exported `kCTSIMSupportSIMStatus*` NSString constants (Ready/Inserted/NotInserted/…).
+- Plan/carrier items: `PSUICellularPlanManagerCache` (SettingsCellularUI) exposes
+  `planItems`, `carrierItems`, `cachedCarrierItems`, `hasSubscriptions`,
+  `isCarrierItemFlowSupported`, `planItemForSubscriptionContext:`; elements are
+  `CTCellularPlanItem` (wraps `CTCellularPlan`, `initWithCellularPlan:uuid:type:…label:…`
+  where label is a label OBJECT, e.g. the subscription context) and
+  `CTCellularPlanCarrierItem` (`initWithName:plan:url:applePaySupported:responseType:warningText:purchaseOption:`).
+  `CTCellularPlan` = `initWithProfile:subscription:`; reads `subscription.iccid`
+  (missing on the XPC context class in-guest — added at runtime).
+
+Experiment dylib `proxy-build/simslot/exp1/` (cellulargate.m + ctspy.m + simpane.m,
+compiled with BatteryHealthFix into the batteryhealthfix slot) now fakes: the subscription
+context/info (slot 1, present+good, label from simfix.plist), `getSIMStatus:error:` →
+kCTSIMSupportSIMStatusReady, PSSimStatusCache getters, plan-manager cache getters with a
+CTCellularPlanItem/CTCellularPlanCarrierItem, carrier SPIs, and the section gates.
+Unknown selectors on the fake classes forward to nil (spAddForwarding) to stop
+doesNotRecognizeSelector crashes. As of v14 the pane still shows no SIMs section and
+never consults `carrierItems` / `_shouldShowCarrierItemGroup` / `hasSubscriptions` —
+the SIMs group builder is reached through a path not yet identified; next step is
+dumping the built specifier tree (the controller's own `logSpecifiers:origin:` os_log,
+captured via `logs.syslog {process:"Preferences", level:"debug"}`).
+
+RE tooling built this session (in `exp1/`, pushed to guest `/var/root/`):
+`ctmeths`/`psmeths2`/`psui`/`psclasses`/`cs2`/`cs4`/`who` (ObjC surface dumps),
+`funcdump` (arm64e cache-function tracer: ADRP string refs, cache-wide objc-stub pool
+SEL decode — stubs are ADRP x1+ADD x1 to the SEL string, NOT per-image sections;
+PAC strip mask 0x00007FFFFFFFFFFF; retab/retaa must terminate the walk),
+`ctstrings` (cache __cstring vocabulary scan), `enums` (typeAsString probes).
+Crash reports via `logs.crashes` + `guest pull` give the exact unrecognized selector
+when a fake object misses a method.
+
+### Pane progress v19–v22 (same session)
+
+- `shouldShowDataPlans` (PSUICellularController) is the master gate for the SIMs/"data
+  plans" group: forcing YES adds the SIM row to the table (and a 蜂窝数据选项 / roaming
+  row appears even without it). `showDataPlanOnly` passes through.
+- The SIMs group is `PSUISubscriptionContextMenusGroup` (per-plan, created by
+  `createOrUpdateSubscriptionContextMenuGroup:` from `planItems`); its `specifiers`
+  resolves the plan via `PSUICellularPlanManagerCache planFromReferenceSafe:` and the
+  context via `subscriptionContextForPlanItem:cachedSubscriptionContexts:` (both now
+  answered with the fakes). Its debug os_log ("menus: plan item: %@, context: %@")
+  crashes in os_log flatten with fake objects — bypassed by answering `getLogger` nil
+  on the group classes (log block is gated on it).
+- With the row present, cell render (`PSUICellularDataPlanTableCell primaryText` /
+  `detailText`) asks the **subscription context** for getters the XPC class lacks
+  in-guest. Each missing one crashed until implemented (v22–v27):
+  `planDescription` (NSString), `carrierName` (NSString), `dataUsage` (NSDictionary —
+  an NSNumber crashes with `-[NSConstantIntegerNumber count]`), `planStatus` / `status`
+  (int, 1 = active). All added with `class_addMethod` on
+  `CTXPCServiceSubscriptionContext` in `simpane.m` (`spCtx*` IMPs).
+- **v27 = working recipe.** Full lever set (all in `exp1/`, config-gated on
+  `/var/db/vphone/simfix.plist` Enabled):
+  1. Row: interpose `MobileGestalt_get_cellularDataCapability` / `_telephonyCapability`
+     → true; swizzle `-[UIDevice sf_isCarrierInstall]` → YES (cellulargate.m).
+  2. Pane state: interpose `_CTServerConnectionGetRadioModuleIsDead` /
+     `IsUserIdentityModuleRequired` → out 0 ret 0; swizzle
+     `CoreTelephonyClient getSIMStatus:error:` → `kCTSIMSupportSIMStatusReady`;
+     PSSimStatusCache getters → fake `CTXPCServiceSubscriptionContext` (slot 1,
+     present+good, label/labelID from config) + `CTXPCServiceSubscriptionInfo`.
+  3. SIMs group: `shouldShowDataPlans` → YES; plan-manager cache
+     (`planItems`, `embeddedPlanItems`, `carrierItems`, `cachedCarrierItems`,
+     `selectedPlanItem`, `planFromReference(Safe):`,
+     `subscriptionContextForPlanItem:cachedSubscriptionContexts:`,
+     `planItemForSubscriptionContext:`, `hasSubscriptions`,
+     `isCarrierItemFlowSupported`, fetch-in-progress → NO) answered with
+     `CTCellularPlanItem` (initWithCellularPlan:uuid:type:0 …label:<context>…
+     settingsMode:1, status 1, simLocation 1, activeData+defaultVoice YES) wrapping
+     `CTCellularPlan` (initWithProfile:nil subscription:<context>), and
+     `CTCellularPlanCarrierItem` (name from config).
+  4. Carrier text: `carrierName`/`name` on plan+item and `planDescription`/
+     `carrierName` on the context → config CarrierName; CT carrier SPIs
+     (`getCarrierName:forContext:withError:` etc.) answered from config.
+  5. Crash guards: `getLogger` → nil on PSUICellularPlanListGroup /
+     PSUISubscriptionContextMenusGroup / PSUICarrierItemGroup (their debug os_log
+     flattens fake objects and crashes); nil-forwarding (`spAddForwarding`) on the
+     fake classes for any remaining optional getters.
+- Boot-time environment sync still reverts the experiment dylib at every reboot
+  (verified: hash back to bundle original); all pane work above is per-launch until
+  the fix ships in the bundle.
+
+### Ship form (remaining)
+
+Move the lever set into a shipped Preferences-targeted guest component (new library in
+`VPhoneGuestComponents` + `Shared/InjectionEnvironment.h` insert slot + vphoned
+environment allowlist + Makefile + bundle), gated by simfix config presence; rebuild
+bundle, `bundle install-local`, per-machine `cfw update-environment`. Update
+`0_binary_patch_comparison.md` when the patch set changes. The `has-baseband` device-tree
+patch already shipped on the `fw patch` path is unnecessary for the row (the interpose
+supersedes it) but harmless; decide whether to keep it for other MG readers.
