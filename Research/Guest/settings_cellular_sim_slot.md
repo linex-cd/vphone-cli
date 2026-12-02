@@ -100,6 +100,18 @@ hardware) or a **Swift binary patch** of the provider's visibility branch
 session. The `descriptors`/`dataServiceIdentifier` SimFix hooks are kept (correct
 for apps that read them) but are not the Settings gate.
 
+## Interpose diagnostic channel also silent (2026-12-02)
+
+`mglog`/`mgforce` (MG) and `ioklog` (IOKit `IOServiceMatching` /
+`IOServiceGetMatchingService` / `IORegistryEntryFromPath` / `IOServiceNameMatching`)
+interpose dylibs installed as `libbatteryhealthfix.dylib` + reboot produced **no
+os_log output** in Preferences. Either launchdhook does not insert the replaced
+library into Preferences on this build, or `logs.syslog` does not capture
+os_log from injected dylibs. So the gate cannot be revealed by runtime
+interpose-logging here; a working log channel (file-based in a writable sandbox
+location, or `log stream` on-device) plus Swift disassembly (ipsw/Ghidra) is
+required. Original `libbatteryhealthfix.dylib` restored after each experiment.
+
 ## Pane content: selectors discovered (for the SimFix extension)
 
 No `CTSimRuntime` / `CTSIMRuntime` / `CTSimRecords` class exists. The pane's data
