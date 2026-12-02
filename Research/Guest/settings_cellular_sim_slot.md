@@ -356,7 +356,7 @@ when a fake object misses a method.
   (verified: hash back to bundle original); all pane work above is per-launch until
   the fix ships in the bundle.
 
-### Ship form (implemented 2026-12-02, verification pending)
+### Ship form (implemented and verified 2026-12-02)
 
 The lever set now ships as `VPhoneGuestComponents/CellularFix/`
 (`cellulargate.m` + `simpane.m`, cleaned of the RE diagnostics), built as
@@ -372,6 +372,17 @@ validated by `device.sim.set`) ship in the same bundle. Deploy: rebuild the
 environment sync then installs `libcellularfix.dylib` and restores the original
 `libbatteryhealthfix.dylib`, so the experiment dylib is no longer needed.
 See `0_binary_patch_comparison.md` (`guest-cellularfix`, `guest-simfix-number`).
+
+Verified on Pear-clone3 with bundle `2.17.1-local.5bde2186` after a full stop /
+`vm set-bundle --update-environment` / start, with no hand-installed dylibs:
+`environment.status` hashes match the bundle for `libcellularfix.dylib`,
+`libsimfix.dylib` and the restored original `libbatteryhealthfix.dylib`; the
+main list shows the Cellular row, the pane shows the SIM slot (Vivo / SIM 卡:
+活跃) with a stable selection check, and the DeviceInfo app reads
+`+5511999999999` from `_CTServerConnectionCopyPhoneNumber`
+(`exp1/ship-main.jpg`, `exp1/ship-pane2.jpg`, `deviceinfo-app/shot-ship.jpg`).
+With `device.sim.set {"config":null}` the row disappears again
+(`exp1/ship-disabled.jpg`), confirming the config gate.
 
 ### SIM selection checkmark flicker + query app (2026-12-02, evening)
 
