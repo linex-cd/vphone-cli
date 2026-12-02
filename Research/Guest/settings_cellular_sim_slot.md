@@ -386,22 +386,37 @@ With `device.sim.set {"config":null}` the row disappears again
 
 ### Live config updates (2026-12-02, later)
 
-`simpane.m` stamp-checks simfix.plist on every `spConfig()` call (SimFix's
-stamp pattern); on a host rewrite it drops the per-process fakes, clears
-`PSSimStatusCache` (`clearSubscriptionInfoAndSimStatusCache` /
-`clearSubscriptionContextCache` / `subscriptionInfoDidChange`) and posts
-`PSSimStatusChangedNotification`, so an **open Settings pane follows carrier
-changes without relaunching Preferences**. Phone-number changes never needed
-any restart: the SimFix SPI replacement re-reads the plist per call (verified
-in one running app process: …881 → …882 → …881 with only a refresh tap).
-Guest reboots and resprings are never required for config changes; only apps
-that cache a query at launch need their own relaunch.
+`simpane.m` stamp-checks simfix.plist (SimFix's stamp pattern) both in
+`spConfig()` and on a **1 s main-queue dispatch timer** (`spStartWatcher`) —
+pull-only checks never fired because an open pane stops reading the config
+once built. On a rewrite it drops the per-process fakes, then asynchronously
+on the main queue clears `PSSimStatusCache`
+(`clearSubscriptionInfoAndSimStatusCache` / `clearSubscriptionContextCache` /
+`subscriptionInfoDidChange`), posts `PSSimStatusChangedNotification` and calls
+`reloadSpecifiers` on every on-screen PSListController (walk from the key
+window). The cache touch must stay off the synchronous path: `spConfig` can
+run inside `+[PSSimStatusCache sharedInstance]`'s dispatch_once block through
+the swizzled getters, and re-entering sharedInstance there deadlocks the once
+(crashed Preferences on opening Cellular; fixed in `fdad28a`).
+Verified on bundle `2.17.1-local.153cb641`: pane open on Globe, web POST
+carrier GlobeLive, pane shows GlobeLive ~1 s later without relaunch
+(`/tmp/w-A.jpg` / `/tmp/w-B.jpg`).
+Phone-number changes never needed any restart: the SimFix SPI replacement
+re-reads the plist per call (verified in one running app process:
+…881 → …882 → …881 with only a refresh tap). Guest reboots and resprings are
+never required for config changes; only apps that cache a query at launch
+need their own relaunch.
+The SIM detail group (`PSUICellularDataPlanDetailGroup`) reads
+`billingStartDate` / `billingEndDate` / `timestamp` on paths where the
+receiver is the plan item; zero-valued double getters are added on
+`CTCellularPlanItem` so those never reach the id-signature forwarder
+(`308de46`).
 
 The web tool (`~/vios/vphone-webui/server.py`) exposes this as
 `GET /api/sim?machine=…` and `POST /api/sim {machine, carrier?, mcc?, mnc?,
 iso?, number?, radio?, enabled?, voip?, clear?}` (merge-into-config +
-`device.sim.set`; vphoned validates shapes). Bundle
-`2.17.1-local.c684b888` carries the live invalidation.
+`device.sim.set`; vphoned validates shapes). The page's sim-card panel number
+field is editable (`sim-number`): get fills it, apply sends it (empty clears).
 
 ### SIM selection checkmark flicker + query app (2026-12-02, evening)
 
