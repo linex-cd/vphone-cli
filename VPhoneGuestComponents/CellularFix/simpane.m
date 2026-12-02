@@ -615,6 +615,49 @@ static BOOL spShowDataPlanOnly(id self, SEL cmd) {
     return orig;
 }
 
+// MARK: - SIM detail page
+//
+// Apple's PSUIDataPlanDetailsController dies silently in viewDidLoad on a
+// baseband-less guest (system bundle/XPC paths). Push a plain UIKit detail
+// table built from the simulated config instead: same information, no system
+// fatal paths.
+
+@interface SPDetailVC : UITableViewController
+@end
+
+@implementation SPDetailVC {
+    NSArray<NSArray<NSString *> *> *_rows;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"SIM 详情";
+    _rows = @[
+        @[@"运营商", spStr(@"CarrierName", @"Carrier")],
+        @[@"电话号码", spStr(@"PhoneNumber", @"")],
+        @[@"MCC", spStr(@"MCC", @"")],
+        @[@"MNC", spStr(@"MNC", @"")],
+        @[@"国家/地区", spStr(@"ISOCountry", @"")],
+        @[@"无线技术", spStr(@"RadioAccessTechnology", @"")],
+        @[@"SIM 状态", @"活跃"],
+        @[@"槽位", @"1"],
+        @[@"默认数据/语音", @"是"],
+    ];
+}
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    return _rows.count;
+}
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"c"];
+    if (!c)
+        c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"c"];
+    NSArray *r = _rows[ip.row];
+    c.textLabel.text = r[0];
+    c.detailTextLabel.text = r[1];
+    c.selectionStyle = UITableViewCellSelectionStyleNone;
+    return c;
+}
+@end
+
 // MARK: - SIM detail wiring
 //
 // The fake subscription's SIM row is created without a detail controller, so
@@ -670,6 +713,17 @@ static void spDidSelect(id self, SEL cmd, id tv, id indexPath) {
     spLog([NSString stringWithFormat:@"pane didSelect ident=%@ detail=%@", ident, dc]);
     if (spOrigDidSelect)
         spOrigDidSelect(self, cmd, tv, indexPath);
+    // The internal push path gates on controllerLoadAction / deferred bundle
+    // loading which the fake SIM row lacks; push through the navigation
+    // controller directly (standard UIKit, no PSListController internals).
+    if (dc) {
+        UINavigationController *nav = lc.navigationController;
+        if (nav) {
+            SPDetailVC *vc = [[SPDetailVC alloc] initWithStyle:UITableViewStyleGrouped];
+            spLog(@"pane detail push custom VC");
+            [nav pushViewController:vc animated:YES];
+        }
+    }
 }
 
 static void spWireDetail(void) {
