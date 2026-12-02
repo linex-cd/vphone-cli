@@ -623,6 +623,11 @@ static BOOL spShowDataPlanOnly(id self, SEL cmd) {
 
 @interface PSSpecifier : NSObject
 - (void)setDetailControllerClass:(Class)cls;
+- (Class)detailControllerClass;
+@end
+
+@interface PSListController : NSObject
+- (id)specifierAtIndexPath:(id)indexPath;
 @end
 
 static id (*spOrigPrefSpec)(id, SEL, id, id, SEL, SEL, Class, long long, Class);
@@ -642,6 +647,36 @@ static id spPrefSpec(id self, SEL cmd, id name, id target, SEL set, SEL get,
     return r;
 }
 
+// Diagnostic: does a row tap reach the list controller, and what detail class
+// does the tapped specifier carry?
+static void (*spOrigDidSelect)(id, SEL, id, id);
+static void spDidSelect(id self, SEL cmd, id tv, id indexPath) {
+    id spec = nil;
+    if ([self respondsToSelector:@selector(specifierAtIndexPath:)])
+        spec = [self performSelector:@selector(specifierAtIndexPath:) withObject:indexPath];
+    NSString *ident = [spec valueForKey:@"identifier"];
+    Class dc = [spec detailControllerClass];
+    spLog([NSString stringWithFormat:@"pane didSelect ident=%@ detail=%@", ident, dc]);
+    if (spOrigDidSelect)
+        spOrigDidSelect(self, cmd, tv, indexPath);
+}
+
+// selectSpecifier: is the gate that turns a tapped row into a detail
+// controller; for the fake SIM row it answers nil. Instantiate the wired
+// detail controller ourselves so showController: pushes it.
+static id (*spOrigSelectSpecifier)(id, SEL, id);
+static id spSelectSpecifier(id self, SEL cmd, id spec) {
+    id r = spOrigSelectSpecifier ? spOrigSelectSpecifier(self, cmd, spec) : nil;
+    if (!r && [spec respondsToSelector:@selector(detailControllerClass)]) {
+        Class dc = [spec detailControllerClass];
+        if (dc && [dc instancesRespondToSelector:@selector(initWithSpecifier:)]) {
+            r = [[dc alloc] performSelector:@selector(initWithSpecifier:) withObject:spec];
+            spLog([NSString stringWithFormat:@"pane selectSpecifier fallback %@", dc]);
+        }
+    }
+    return r;
+}
+
 static void spWireDetail(void) {
     Class spec = objc_getClass("PSSpecifier");
     if (!spec)
@@ -651,6 +686,17 @@ static void spWireDetail(void) {
         return;
     spOrigPrefSpec = (id (*)(id, SEL, id, id, SEL, SEL, Class, long long, Class))method_getImplementation(m);
     method_setImplementation(m, (IMP)spPrefSpec);
+    Class plc = objc_getClass("PSListController");
+    Method dm = class_getInstanceMethod(plc, sel_registerName("tableView:didSelectRowAtIndexPath:"));
+    if (dm) {
+        spOrigDidSelect = (void (*)(id, SEL, id, id))method_getImplementation(dm);
+        method_setImplementation(dm, (IMP)spDidSelect);
+    }
+    Method sm = class_getInstanceMethod(plc, sel_registerName("selectSpecifier:"));
+    if (sm) {
+        spOrigSelectSpecifier = (id (*)(id, SEL, id))method_getImplementation(sm);
+        method_setImplementation(sm, (IMP)spSelectSpecifier);
+    }
 }
 
 // MARK: - SIM selection persistence
