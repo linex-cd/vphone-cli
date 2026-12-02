@@ -356,15 +356,22 @@ when a fake object misses a method.
   (verified: hash back to bundle original); all pane work above is per-launch until
   the fix ships in the bundle.
 
-### Ship form (remaining)
+### Ship form (implemented 2026-12-02, verification pending)
 
-Move the lever set into a shipped Preferences-targeted guest component (new library in
-`VPhoneGuestComponents` + `Shared/InjectionEnvironment.h` insert slot + vphoned
-environment allowlist + Makefile + bundle), gated by simfix config presence; rebuild
-bundle, `bundle install-local`, per-machine `cfw update-environment`. Update
-`0_binary_patch_comparison.md` when the patch set changes. The `has-baseband` device-tree
-patch already shipped on the `fw patch` path is unnecessary for the row (the interpose
-supersedes it) but harmless; decide whether to keep it for other MG readers.
+The lever set now ships as `VPhoneGuestComponents/CellularFix/`
+(`cellulargate.m` + `simpane.m`, cleaned of the RE diagnostics), built as
+`libcellularfix.dylib` and inserted into Preferences at spawn beside
+SystemHook (`Shared/InjectionEnvironment.h` `vpCellularFixFor`, allowlisted in
+vphoned `environmentLibraries` and host `VPhoneGuestEnvironment.libraries`).
+Every hook is gated on simfix `Enabled`; with it absent or false the original
+answers pass through and the row stays hidden. The selection persistence and
+the phone-number rebind (`SimFix/simfixnumber.c`, config key `PhoneNumber`,
+validated by `device.sim.set`) ship in the same bundle. Deploy: rebuild the
+`VPhone` scheme, `bundle install-local`, stop the machine,
+`vm set-bundle <name> <ver> --update-environment`, start; the boot-time
+environment sync then installs `libcellularfix.dylib` and restores the original
+`libbatteryhealthfix.dylib`, so the experiment dylib is no longer needed.
+See `0_binary_patch_comparison.md` (`guest-cellularfix`, `guest-simfix-number`).
 
 ### SIM selection checkmark flicker + query app (2026-12-02, evening)
 

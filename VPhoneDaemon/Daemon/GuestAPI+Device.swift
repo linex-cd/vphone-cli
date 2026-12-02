@@ -867,6 +867,7 @@ extension GuestAPI {
             throw GuestAPIError.invalidRequest("ISOCountry must be exactly 2 letters")
         }
         _ = try string("RadioAccessTechnology", max: 64)
+        _ = try string("PhoneNumber", max: 32)
         if let voip = config["AllowsVOIP"], !(voip is Bool || voip is NSNumber) {
             throw GuestAPIError.invalidRequest("AllowsVOIP must be a boolean")
         }

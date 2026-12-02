@@ -87,6 +87,25 @@ static const char *vpBatteryHealthFixFor(const char *path) {
                : NULL;
 }
 
+// The cellular/SIM hook, which shows the Settings Cellular row and a populated
+// SIM slot from simfix.plist on baseband-less guests; see
+// CellularFix/cellulargate.m and CellularFix/simpane.m. Inserted like the
+// battery health hook because its MobileGestalt interposes have to be in place
+// when Preferences' imports are bound.
+#ifndef VP_CELLULAR_FIX
+#define VP_CELLULAR_FIX "/usr/lib/libcellularfix.dylib"
+#endif
+
+static int vpIsCellularFixTarget(const char *path) {
+    return path && vpPathHasSuffix(path, "/Preferences.app/Preferences");
+}
+
+static const char *vpCellularFixFor(const char *path) {
+    return vpIsCellularFixTarget(path) && access(VP_CELLULAR_FIX, R_OK) == 0
+               ? VP_CELLULAR_FIX
+               : NULL;
+}
+
 // The DeviceHub hook, which lets Xcode's device viewer stream the guest's
 // screen; see DeviceHubFix/libdevicehubfix.c. Inserted because its
 // interposes have to be in place when the target's imports are bound.
@@ -146,6 +165,7 @@ static VPInsertedLibraries vpInsertedLibrariesFor(const char *path) {
     const char *const candidates[] = {
         vpMISFixFor(path),
         vpBatteryHealthFixFor(path),
+        vpCellularFixFor(path),
         vpDeviceHubFixFor(path),
         vpDeviceNameFor(path),
     };
