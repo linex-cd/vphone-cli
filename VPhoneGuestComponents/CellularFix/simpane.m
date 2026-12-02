@@ -132,6 +132,36 @@ static id spCarrierItem; // CTCellularPlanCarrierItem
 - (void)subscriptionInfoDidChange;
 @end
 
+// Pull-based stamp checks only notice a rewrite when something reads the
+// config; an open pane stops reading once built. Watch the file on a 1 s main
+// queue timer so any host-side rewrite invalidates and reloads regardless.
+static void spStartWatcher(void) {
+    static dispatch_source_t timer;
+    if (timer)
+        return;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
+                              NSEC_PER_SEC, 200 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(timer, ^{
+        struct stat st;
+        Boolean present = stat(VP_CONFIG, &st) == 0;
+        Boolean same = spStampValid && present &&
+            st.st_dev == spStamp.st_dev && st.st_ino == spStamp.st_ino &&
+            st.st_size == spStamp.st_size &&
+            st.st_mtimespec.tv_sec == spStamp.st_mtimespec.tv_sec &&
+            st.st_mtimespec.tv_nsec == spStamp.st_mtimespec.tv_nsec;
+        Boolean wasPresent = spStampValid && spStamp.st_ino != 0;
+        if (spStampValid && !same && (present || wasPresent)) {
+            spStamp = st;
+            spInvalidate();
+        } else if (!spStampValid || !same) {
+            spStamp = st;
+            spStampValid = true;
+        }
+    });
+    dispatch_resume(timer);
+}
+
 // Reload whichever Settings list controller is on screen so an open pane
 // rebuilds its specifiers from the fresh fakes; the notification alone is not
 // guaranteed to reach every controller version.
@@ -712,6 +742,7 @@ static void spInstall(void) {
     spSwizzle(objc_getClass("CTCellularPlanItem"), "isActiveDataPlan", (IMP)spIsActiveDataPlan, NULL);
     spSwizzle(objc_getClass("CTCellularPlanItem"), "isDefaultVoice", (IMP)spIsDefaultVoice, NULL);
     spLoadSelection();
+    spStartWatcher();
     spSwizzle(cig, "initWithListController:groupSpecifier:showCarrierItems:",
               (IMP)spCarrierGroupInit, &spOrigCarrierGroupInit);
     spSwizzle(cig, "initWithListController:groupSpecifier:planManager:ctPlanManager:showCarrierItems:",
