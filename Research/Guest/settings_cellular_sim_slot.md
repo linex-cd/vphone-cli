@@ -147,3 +147,23 @@ and a SIM record faked (no baseband ⇒ CommCenter reports none).
 Probes kept in `proxy-build/`: `mgprobe.c`, `mgclass.c`, `simclass.c`,
 `mglog.c`, `mgforce.c` (arm64e, ad-hoc signed). Original
 `libbatteryhealthfix.dylib` restored on Pear-clone3 after the experiment.
+## New-session handoff (2026-12-02)
+
+Persistent artifacts (NOT /tmp): `~/vios/proxy-build/simslot/`
+- `Preferences-27.0.1.bin` — iOS 27.0.1 (24A446) Preferences, arm64e (pull via socket `t:pull`).
+- `d47.dtb` / `vm.dtb` — LZFSE-decoded real D47 vs VM device trees (decode in-guest with
+  `compression_decode_buffer(COMPRESSION_LZFSE=0x801)`, probe `proxy-build/lzvntry.c`;
+  IM4P payload magic `bvx2` = LZFSE, not LZVN).
+- `Sidebar124.plist` — iPad/Mac sidebar (no cellular; iPhone uses SwiftUI providers).
+Probes in `~/vios/proxy-build/`: `mgprobe/mgclass/simclass/ctdesc/ioprop/provclass/ctnames`
+(in-guest dumps), `mglog/mgforce/ioklog` (interpose, silent on clone3), `lzvntry/lzvndec`.
+Git branch: `wip/sim-slot-and-battery`.
+
+Start here:
+1. Get a WORKING log channel first (interpose os_log is silent on clone3): write to a
+   sandbox-writable path from Preferences, or on-device `log stream`, before more interpose.
+2. Disassemble `CellularDataListItemProvider` / `CellularTelephonyStateProvider` visibility
+   (pure Swift, arm64e, stripped) in `Preferences-27.0.1.bin` (ipsw/Ghidra) to find the exact
+   gate source (baseband/CSIM IOKit node vs MG capability vs CommCenter SIM state).
+3. Only then pick the lever: device-tree baseband/CSIM node addition (risk: driver probes)
+   or a Swift binary patch; plus SimFix async-SPI for pane SIM content.
