@@ -14,6 +14,7 @@
 // ivars, and every getter the pane reads is answered here.
 
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
@@ -95,6 +96,9 @@ static NSDictionary *spConfig(void) {
         st.st_mtimespec.tv_nsec == spStamp.st_mtimespec.tv_nsec;
     Boolean wasPresent = spStampValid && spStamp.st_ino != 0;
     if (spStampValid && !same && (present || wasPresent)) {
+        spLog([NSString stringWithFormat:@"pane stamp changed ino=%llu->%llu size=%lld->%lld",
+               (unsigned long long)spStamp.st_ino, (unsigned long long)st.st_ino,
+               (long long)spStamp.st_size, (long long)st.st_size]);
         spStamp = st;
         spInvalidate();
     } else if (!spStampValid || !same) {
@@ -128,6 +132,26 @@ static id spCarrierItem; // CTCellularPlanCarrierItem
 - (void)subscriptionInfoDidChange;
 @end
 
+// Reload whichever Settings list controller is on screen so an open pane
+// rebuilds its specifiers from the fresh fakes; the notification alone is not
+// guaranteed to reach every controller version.
+static void spReloadVC(UIViewController *vc, int depth) {
+    if (!vc || depth > 6)
+        return;
+    if ([vc respondsToSelector:@selector(reloadSpecifiers)])
+        [vc performSelector:@selector(reloadSpecifiers)];
+    for (UIViewController *child in vc.childViewControllers)
+        spReloadVC(child, depth + 1);
+    spReloadVC(vc.presentedViewController, depth + 1);
+    if ([vc isKindOfClass:[UINavigationController class]])
+        spReloadVC([(UINavigationController *)vc topViewController], depth + 1);
+}
+
+static void spReloadOpenPane(void) {
+    UIViewController *root = UIApplication.sharedApplication.keyWindow.rootViewController;
+    spReloadVC(root, 0);
+}
+
 // Drop the per-process fakes and tell the pane its caches are stale; the
 // controller reloads on PSSimStatusChangedNotification, so an open pane picks
 // up a host-side config rewrite without relaunching Preferences.
@@ -151,6 +175,7 @@ static void spInvalidate(void) {
         }
         [[NSNotificationCenter defaultCenter] postNotificationName:@"PSSimStatusChangedNotification"
                                                             object:nil];
+        spReloadOpenPane();
     });
 }
 
