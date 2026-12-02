@@ -85,6 +85,21 @@ disassembling the provider's visibility path (arm64e Swift in `Preferences`) or
 the CommCenter SIM-status service — the remaining RE. The descriptors hooks are
 kept (harmless, correct for apps that do read them).
 
+## Provider is pure Swift (2026-12-02): ObjC swizzle cannot reach it
+
+A SimFix image-add hook dumped `objc_copyClassList` filtered for
+`CellularDataListItemProvider` / `CellularTelephonyStateProvider` inside
+Preferences: **no match** — the providers are pure Swift classes (only Swift
+metadata `_TtC11SettingsApp…` in the binary, not ObjC runtime classes). So their
+visibility logic is Swift code, not ObjC-swizzle-able, and not C-interposable
+(cache-to-cache). The remaining levers are exactly the two the 2026-10 doc names:
+**device-tree capability** (add the baseband/`CSIM` hardware nodes so the gate's
+hardware read succeeds — risks IOKit baseband drivers probing nonexistent
+hardware) or a **Swift binary patch** of the provider's visibility branch
+(arm64e, stripped). Neither is a quick safe patch; both need a dedicated RE
+session. The `descriptors`/`dataServiceIdentifier` SimFix hooks are kept (correct
+for apps that read them) but are not the Settings gate.
+
 ## Pane content: selectors discovered (for the SimFix extension)
 
 No `CTSimRuntime` / `CTSIMRuntime` / `CTSimRecords` class exists. The pane's data
