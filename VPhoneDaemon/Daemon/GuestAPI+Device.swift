@@ -871,6 +871,22 @@ extension GuestAPI {
         if let voip = config["AllowsVOIP"], !(voip is Bool || voip is NSNumber) {
             throw GuestAPIError.invalidRequest("AllowsVOIP must be a boolean")
         }
+        // Status bar simulation (StatusBarFix). Missing fields use the hook's
+        // defaults; ServiceState 1 renders normal bars, 3 "SOS", 0 empty dots.
+        func uint(_ key: String, max: UInt) throws {
+            guard let value = config[key] else { return }
+            guard let n = value as? NSNumber, n.uintValue <= max else {
+                throw GuestAPIError.invalidRequest("\(key) must be an integer in 0...\(max)")
+            }
+        }
+        try uint("SignalBars", max: 4)
+        try uint("WifiBars", max: 4)
+        try uint("ServiceState", max: 8)
+        try uint("CellularServiceState", max: 8)
+        if let wifi = config["WifiEnabled"], !(wifi is Bool || wifi is NSNumber) {
+            throw GuestAPIError.invalidRequest("WifiEnabled must be a boolean")
+        }
+        _ = try string("WifiSSID", max: 64)
     }
 
     private static func storedDeviceSim() -> [String: Any]? {

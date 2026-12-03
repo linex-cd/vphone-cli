@@ -438,6 +438,23 @@ pushes with correct values, back navigation returns to the pane, process
 survives (`/tmp/d-custom2.jpg`, `/tmp/d-back.jpg`). The detail reads config at
 open time; reopen to pick up changes.
 
+### SIM detail crash regression + fix (2026-12-03)
+
+Tapping the SIM row crash-loops Preferences (`EXC_BAD_ACCESS` in
+`libcellularfix spForwardInvocation` ← `+[PSUICellularDataPlanDetailGroup
+configurePlanSpecifiers:planItem:target:]`, crash
+`Preferences-2026-12-03-113053.ips`). Root cause: `spPrefSpec` wired the row's
+`detailControllerClass` to Apple's `PSUIDataPlanDetailsController` AND
+`spDidSelect` called the original didSelect first; with the detail class set,
+the original / SwiftUI representable path constructs Apple's fatal controller,
+whose detail group reads plan getters through the id-signature forwarder and
+retains garbage. Fix (`simpane.m`): tag SIM rows with an associated object
+instead of setting `detailControllerClass`, and in `spDidSelect` push only
+`SPDetailVC` and RETURN without calling the original for tagged rows. Verified
+on clone3 with a hand-installed rebuilt `libcellularfix.dylib`: SIM 详情 opens
+with correct values, back navigation fine, no new crash report. Ship via bundle
+rebuild (boot-sync reverts hand-installed dylibs at reboot).
+
 ### SIM selection checkmark flicker + query app (2026-12-02, evening)
 
 - Tapping the SIM row's check (select as default data/voice) flashes then reverts:

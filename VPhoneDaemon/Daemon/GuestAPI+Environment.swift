@@ -19,6 +19,7 @@ extension GuestAPI {
         "libhapticsfix.dylib",
         "libbatteryhealthfix.dylib",
         "libcellularfix.dylib",
+        "libstatusbarfix.dylib",
         "libdevicehubfix.dylib",
         "libdevicename.dylib",
         "libprefsfix.dylib",

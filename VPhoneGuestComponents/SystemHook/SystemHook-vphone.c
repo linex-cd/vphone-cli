@@ -207,6 +207,10 @@ static int vpExecve(const char *path, char *const argv[], char *const envp[]) {
 // CoreTelephony getters to answer from /var/db/vphone/simfix.plist. Inert while
 // the config is absent or disabled. See SimFix/libsimfix.m.
 #define VP_SIM_FIX "/usr/lib/libsimfix.dylib"
+// Status bar cellular/Wi-Fi simulation. Loaded into SpringBoard; publishes
+// simulated SystemStatus domain data through the aggregator's server handles.
+// Inert without the simfix config. See StatusBarFix/libstatusbarfix.m.
+#define VP_STATUS_BAR_FIX "/usr/lib/libstatusbarfix.dylib"
 
 // The one UIKit process measured creating a CHHapticEngine without first
 // asking CoreHaptics whether the hardware exists. Suffix-matched, like the
@@ -326,6 +330,9 @@ __attribute__((constructor)) static void vpLogProcess(void) {
         // keeps the secure-indicator raise from crash-looping SpringBoard.
         vpLoadLibrary("fold-guard", VP_FOLD_GUARD);
         vpLoadLibrary("fold-display", VP_FOLD_DISPLAY);
+        // Inert without the simfix config; with it, the status bar shows the
+        // simulated cellular signal and Wi-Fi indicators.
+        vpLoadLibrary("status-bar-fix", VP_STATUS_BAR_FIX);
     }
     // Loaded before the app gate too: the swizzle must be in place before
     // Settings builds its follow-up section.

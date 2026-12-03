@@ -677,6 +677,11 @@ static BOOL spShowDataPlanOnly(id self, SEL cmd) {
 @end
 
 static id (*spOrigPrefSpec)(id, SEL, id, id, SEL, SEL, Class, long long, Class);
+// Tag SIM rows so didSelect can push the custom detail VC. We must NOT set
+// detailControllerClass to PSUIDataPlanDetailsController: with it set, the
+// original didSelect (and the SwiftUI representable path) constructs Apple's
+// controller, whose viewDidLoad dies in configurePlanSpecifiers on the fakes.
+static const void *spSIMRowTag = &spSIMRowTag;
 static id spPrefSpec(id self, SEL cmd, id name, id target, SEL set, SEL get,
                      Class detail, long long cell, Class edit) {
     id r = spOrigPrefSpec ? spOrigPrefSpec(self, cmd, name, target, set, get, detail, cell, edit) : nil;
@@ -690,18 +695,14 @@ static id spPrefSpec(id self, SEL cmd, id name, id target, SEL set, SEL get,
             spLog([NSString stringWithFormat:@"pane row %@ detail=%@ props=%@", name, detail, props]);
         }
         if (!detail && ([name isEqualToString:carrier] || [name containsString:@"SIM"])) {
-            Class dc = objc_getClass("PSUIDataPlanDetailsController");
-            if (dc) {
-                [r setDetailControllerClass:dc];
-                spLog([NSString stringWithFormat:@"pane detail wired for row %@", name]);
-            }
+            objc_setAssociatedObject(r, spSIMRowTag, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            spLog([NSString stringWithFormat:@"pane SIM row tagged %@", name]);
         }
     }
     return r;
 }
 
-// Diagnostic: does a row tap reach the list controller, and what detail class
-// does the tapped specifier carry?
+// Diagnostic: does a row tap reach the list controller, and is it a SIM row?
 static void (*spOrigDidSelect)(id, SEL, id, id);
 static void spDidSelect(id self, SEL cmd, id tv, id indexPath) {
     PSListController *lc = (PSListController *)self;
@@ -709,21 +710,21 @@ static void spDidSelect(id self, SEL cmd, id tv, id indexPath) {
     if ([self respondsToSelector:@selector(specifierAtIndexPath:)])
         spec = [self performSelector:@selector(specifierAtIndexPath:) withObject:indexPath];
     NSString *ident = [spec valueForKey:@"identifier"];
-    Class dc = [spec detailControllerClass];
-    spLog([NSString stringWithFormat:@"pane didSelect ident=%@ detail=%@", ident, dc]);
-    if (spOrigDidSelect)
-        spOrigDidSelect(self, cmd, tv, indexPath);
-    // The internal push path gates on controllerLoadAction / deferred bundle
-    // loading which the fake SIM row lacks; push through the navigation
-    // controller directly (standard UIKit, no PSListController internals).
-    if (dc) {
+    BOOL isSIM = spec && objc_getAssociatedObject(spec, spSIMRowTag) != nil;
+    spLog([NSString stringWithFormat:@"pane didSelect ident=%@ sim=%d", ident, isSIM]);
+    if (isSIM) {
+        // Push only the custom UIKit detail; never call the original, which
+        // would construct Apple's fatal PSUIDataPlanDetailsController.
         UINavigationController *nav = lc.navigationController;
         if (nav) {
             SPDetailVC *vc = [[SPDetailVC alloc] initWithStyle:UITableViewStyleGrouped];
             spLog(@"pane detail push custom VC");
             [nav pushViewController:vc animated:YES];
         }
+        return;
     }
+    if (spOrigDidSelect)
+        spOrigDidSelect(self, cmd, tv, indexPath);
 }
 
 static void spWireDetail(void) {
