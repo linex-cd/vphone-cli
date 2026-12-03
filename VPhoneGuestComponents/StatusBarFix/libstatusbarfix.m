@@ -146,6 +146,7 @@ static id vpWifiPublisher;
 static id vpTelephonyData;
 static id vpWifiData;
 static struct stat vpDataStamp;
+static Boolean vpWasOn;
 
 // Rebuild the immutable-ish mutable payloads only when the config changes.
 static void vpRebuildData(NSDictionary *c) {
@@ -219,6 +220,61 @@ static void vpPublish(NSDictionary *c) {
     }
 }
 
+// When the simulation is off we must STILL publish a coherent "no SIM, no
+// Wi-Fi" payload: leaving the SystemStatus domains empty makes SpringBoard
+// collapse the status bar (home screen loses its top safe area, time/battery
+// glyphs overlap the widgets). Publishing SIMPresent=NO / serviceState=0 /
+// wifiActive=NO keeps the bar alive with no signal and no Wi-Fi fan.
+static void vpPublishDisabled(void) {
+    if (!vpAggregator) return;
+    if (!vpTelephonyPublisher) {
+        id handle = vpCallId(vpCallId(vpAggregator, "telephonyDomain"), "serverHandle");
+        if (handle)
+            vpTelephonyPublisher = vpAllocInit(objc_getClass("STTelephonyStatusDomainPublisher"),
+                                               "initWithServerHandle:", handle);
+    }
+    if (!vpWifiPublisher) {
+        id handle = vpCallId(vpCallId(vpAggregator, "wifiDomain"), "serverHandle");
+        if (handle)
+            vpWifiPublisher = vpAllocInit(objc_getClass("STWifiStatusDomainPublisher"),
+                                          "initWithServerHandle:", handle);
+    }
+    static id disabledTel, disabledWifi;
+    if (!disabledTel) {
+        Class simClass = objc_getClass("STMutableTelephonyStatusDomainSIMInfo");
+        Class telClass = objc_getClass("STMutableTelephonyStatusDomainData");
+        id sim = [[simClass alloc] init];
+        // SIMPresent must stay YES: reporting no SIM makes SpringBoard collapse
+        // the status bar / home safe area on this baseband-less guest, and the
+        // collapse persists until reboot. serviceState=0 (No Service) + 0 bars
+        // then shows no usable signal while keeping the bar alive.
+        vpSetBool(sim, "setSIMPresent:", YES);
+        // serviceState 0 (No Service) also collapses the bar; 1 (Searching)
+        // keeps it alive. 0 bars + no Wi-Fi then reads as "no usable connection".
+        vpSetUInt(sim, "setServiceState:", 1);
+        vpSetUInt(sim, "setCellularServiceState:", 1);
+        vpSetUInt(sim, "setSignalStrengthBars:", 0);
+        vpSetUInt(sim, "setMaxSignalStrengthBars:", 4);
+        id tel = [[telClass alloc] init];
+        // Keep the radio capability present even with no SIM: reporting it
+        // absent makes SpringBoard collapse the status bar / home safe area on
+        // this baseband-less guest. SIMPresent=NO + serviceState=0 then renders
+        // no signal and no carrier while the bar itself stays alive.
+        vpSetBool(tel, "setCellularRadioCapabilityEnabled:", YES);
+        vpSetBool(tel, "setRadioModuleDead:", NO);
+        vpSetId(tel, "setSIMOneInfo:", sim);
+        disabledTel = tel;
+    }
+    if (!disabledWifi) {
+        id wifi = [[objc_getClass("STMutableWifiStatusDomainData") alloc] init];
+        vpSetBool(wifi, "setWifiActive:", NO);
+        vpSetUInt(wifi, "setSignalStrengthBars:", 0);
+        disabledWifi = wifi;
+    }
+    if (vpTelephonyPublisher) vpSetId(vpTelephonyPublisher, "setData:", disabledTel);
+    if (vpWifiPublisher) vpSetId(vpWifiPublisher, "setData:", disabledWifi);
+}
+
 // MARK: - Capture + per-tick re-assert
 
 typedef void (*VPUpdateItemIMP)(id, SEL, int);
@@ -232,7 +288,16 @@ static void vpUpdateItem(id self, SEL _cmd, int item) {
     // Re-assert every tick so SpringBoard's hardware-less republishes of the
     // same domains do not clear the simulated indicators.
     NSDictionary *c = vpCopyConfig();
-    if (c) vpPublish(c);
+    if (c) {
+        vpWasOn = YES;
+        vpPublish(c);
+    } else {
+        if (vpWasOn) {
+            vpWasOn = NO;
+            vpLog(@"simulation off: publishing no-SIM/no-Wi-Fi state");
+        }
+        vpPublishDisabled();
+    }
     if (vpOriginalUpdateItem) vpOriginalUpdateItem(self, _cmd, item);
 }
 

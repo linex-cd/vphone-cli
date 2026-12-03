@@ -144,6 +144,25 @@ far more reliable than reading screenshots. Final tuning shipped in bundle
 to Pear-clone3 and newphone; clone3 home shows 4 bars + Wi-Fi + battery, newphone
 lock screen shows the carrier "Globe" + Wi-Fi.
 
+## Off-path status-bar collapse (found and fixed 2026-12-03)
+
+Turning the simulation off (`Enabled=false`) originally left the SystemStatus
+domains empty / reporting no SIM, and on this baseband-less guest SpringBoard
+then **collapses the status bar**: the home screen loses its top safe area
+(widgets slide up over the time/battery glyphs, home indicator renders at top)
+and Wi-Fi + battery appear to "disappear". The collapse **persists across
+resprings until a full reboot**. Reproduced on the shipped bundle, and shown
+NOT to be caused by SimFix/CellularFix (persisted with those removed).
+
+Fix (`libstatusbarfix.m`, bundle `2.17.1-local.6ebc6302`): when the config is
+off, still publish a coherent payload every tick — `SIMPresent=YES`,
+`serviceState=1` (Searching), `signalStrengthBars=0`, `wifiActive=NO`,
+`cellularRadioCapabilityEnabled=YES`. Empirically `serviceState=0` (No Service)
+and `SIMPresent=NO` both still collapse the bar; only the Searching state keeps
+it alive. Off therefore renders time + battery with no Wi-Fi fan and no usable
+signal (a faint searching dot cluster), layout intact. Verified on clone3:
+off = time+battery only; on = 4 bars + Wi-Fi + battery.
+
 ## Experiment artifacts (`~/vios/proxy-build/statusbar/`)
 
 - `sbmeths*.c/out` — ObjC surface dumps (the class map above).
