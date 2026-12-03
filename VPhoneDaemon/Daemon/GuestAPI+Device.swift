@@ -872,7 +872,8 @@ extension GuestAPI {
             throw GuestAPIError.invalidRequest("AllowsVOIP must be a boolean")
         }
         // Status bar simulation (StatusBarFix). Missing fields use the hook's
-        // defaults; ServiceState 1 renders normal bars, 3 "SOS", 0 empty dots.
+        // defaults; serviceState 0 = No Service, 1 = Searching, 2 = Service
+        // (normal bars), 3 = emergency/SOS.
         func uint(_ key: String, max: UInt) throws {
             guard let value = config[key] else { return }
             guard let n = value as? NSNumber, n.uintValue <= max else {

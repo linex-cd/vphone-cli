@@ -64,12 +64,19 @@ Inside SpringBoard:
 3. Gate everything on `/var/db/vphone/simfix.plist` `Enabled` (SimFix pattern).
 
 Observed on clone3:
-- **`serviceState` / `cellularServiceState` enum (empirical, respring-swept with
-  full config):** `1` → signal **bars** render (no SOS); `0` → empty dots;
-  `3` → **"SOS"** + dots. Use `1` for a normal in-service look. Wi-Fi
-  `wifiActive=YES` + bars renders the fan **alongside** the bars when both are
-  re-asserted every tick (stable combo verified: bars + fan + battery, no SOS).
-  `SignalBars` lit-count rendering still under-tunes (shows 1–2 of 4); cosmetic.
+- **`serviceState` / `cellularServiceState` enum, read back from the published
+  domain's own `description` (the reliable oracle, not screenshots):**
+  `0 = No Service`, `1 = Searching For Service`, `2 = Service` (normal in-service),
+  `3 = emergency/SOS`. **Use 2.** With 2 and `SignalBars=4` / `maxSignalStrengthBars=4`
+  the bar renders **four full ascending bars** + Wi-Fi fan + battery, exactly like
+  real hardware. The earlier "only 2 lit bars" symptom was `serviceState=1`
+  (Searching renders partial/animating bars), NOT a bars-scale problem.
+- `signalStrengthBars` maps 1:1 to lit slots while in service; keep
+  `maxSignalStrengthBars=4`. Publishing 8 for either field hides the whole
+  status bar item (out-of-range), so both stay 0…4.
+- Wi-Fi domain `wifiActive=YES` + bars renders the fan alongside the bars; the
+  per-tick re-assert keeps both stable. On the lock screen the carrier string
+  (`serviceDescription`) also appears ("Globe").
 - `signalStrengthBars` / `WifiBars` / `CarrierName` come from the simfix config.
 - **`device.sim.set` REPLACES the whole config** (the webui `/api/sim` merges
   client-side). Sending a partial config drops `Enabled`/`CarrierName` and
@@ -114,7 +121,8 @@ branch (`VP_STATUS_BAR_FIX`), and both environment library lists
 `ServiceState`/`CellularServiceState` 0…8, `WifiEnabled`, `WifiSSID`). The webui
 SIM panel gained those fields and `simApply()` now MERGES into the stored config
 (it previously rebuilt it, dropping keys). Deployed as bundle
-`2.17.1-local.4074921b` to Pear-clone3 and newphone (`vm set-bundle
+`2.17.1-local.4074921b` (initial) then `2.17.1-local.613d43d0` (serviceState=2
+default) to Pear-clone3 and newphone (`vm set-bundle
 --update-environment` + reboot); `environment.status` hashes match the bundle.
 
 **First-boot ordering caveat:** on the first boot after a bundle adds a brand-new
@@ -127,13 +135,14 @@ Verified shipped on clone3: status bar shows cellular bars + Wi-Fi fan + battery
 together (no SOS), and Settings → Cellular → SIM row opens the custom SIM 详情
 with the phone number, no crash.
 
-**Open cosmetic item:** with `SignalBars=4` the rendered cluster shows fewer lit
-bars than expected (≈2 of 4, outer slots as dots), and on light backgrounds the
-cellular glyph can render near-invisible. The aggregator's
-`_updateSignalStrengthItem:withData:SIMInfo:barsGetter:barsSetter:` mapping of
-`signalStrengthBars`/`maxSignalStrengthBars` to lit slots (and the legibility
-style) is not yet pinned; next step is a respring-sweep of `SignalBars` (2 vs 4)
-to derive the normalization, then adjust the published values.
+**Resolved (was "open cosmetic item"):** the fewer-lit-bars / faint-glyph symptom
+was `serviceState=1` (Searching), not a bars normalization. With `serviceState=2`
+the render is correct (4 full bars). Diagnosed by logging the publisher's
+read-back `data` `description`, which prints the service-state enum by name —
+far more reliable than reading screenshots. Final tuning shipped in bundle
+`2.17.1-local.613d43d0` (defaults ServiceState/CellularServiceState=2), deployed
+to Pear-clone3 and newphone; clone3 home shows 4 bars + Wi-Fi + battery, newphone
+lock screen shows the carrier "Globe" + Wi-Fi.
 
 ## Experiment artifacts (`~/vios/proxy-build/statusbar/`)
 

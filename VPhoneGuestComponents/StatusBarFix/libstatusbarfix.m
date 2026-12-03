@@ -156,9 +156,11 @@ static void vpRebuildData(NSDictionary *c) {
 
     id sim = [[simClass alloc] init];
     vpSetBool(sim, "setSIMPresent:", YES);
-    // serviceState 1 renders normal signal bars; 3 renders "SOS", 0 empty dots.
-    vpSetUInt(sim, "setServiceState:", vpConfigUInt(c, @"ServiceState", 1));
-    vpSetUInt(sim, "setCellularServiceState:", vpConfigUInt(c, @"CellularServiceState", 1));
+    // serviceState enum (read back from the domain description): 0 = No Service,
+    // 1 = Searching For Service (renders partial/animating bars), 2 = Service
+    // (normal full bars), 3 = emergency/SOS. Default to in-service.
+    vpSetUInt(sim, "setServiceState:", vpConfigUInt(c, @"ServiceState", 2));
+    vpSetUInt(sim, "setCellularServiceState:", vpConfigUInt(c, @"CellularServiceState", 2));
     vpSetUInt(sim, "setSignalStrengthBars:", vpConfigUInt(c, @"SignalBars", 4));
     vpSetUInt(sim, "setMaxSignalStrengthBars:", 4);
     vpSetId(sim, "setServiceDescription:", vpConfigString(c, @"CarrierName", @"Carrier"));
@@ -206,6 +208,15 @@ static void vpPublish(NSDictionary *c) {
         vpSetId(vpTelephonyPublisher, "setData:", vpTelephonyData);
     if (vpWifiPublisher && vpWifiData)
         vpSetId(vpWifiPublisher, "setData:", vpWifiData);
+    {
+        static int logged;
+        if (!logged) {
+            logged = 1;
+            id readback = vpCallId(vpTelephonyPublisher, "data");
+            vpLog([NSString stringWithFormat:@"telephony readback: %@",
+                   [readback description] ?: @"nil"]);
+        }
+    }
 }
 
 // MARK: - Capture + per-tick re-assert
