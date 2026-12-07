@@ -49,6 +49,11 @@ import VPhoneCoreKit
 ///                                                 directory. The file replaces `local` only once complete
 ///   {"t":"network"}                             → the NIC's state, in `"result"`
 ///   {"t":"network","link":"down"}               → unplug (`up` replugs); not saved
+///   {"t":"battery"}                             → the synthetic battery this VM last set, in `"result"`
+///   {"t":"battery","charge":50,"connectivity":2}
+///                                               → move the synthetic battery (the Battery menu's setting);
+///                                                 `charge` 0–100, `connectivity` 1 = charging, 2 = disconnected;
+///                                                 either may be omitted to keep the other as is
 ///   {"t":"pause"}                               → stops the guest where it is (see `VPhoneVirtualMachine.pause()`);
 ///                                                 requests that need the guest fail until `{"t":"resume"}`.
 ///                                                 Both do nothing when the guest is already so, and send no
@@ -366,6 +371,29 @@ class VPhoneHostAutomationServer {
                     try virtualMachine.setNetworkLink(up: link == "up")
                 }
                 return Self.reply(ok: true, result: virtualMachine.networkStatus)
+
+            case "battery":
+                guard let virtualMachine else {
+                    return Self.reply(ok: false, error: "the VM is not running")
+                }
+                var charge = virtualMachine.batteryCharge
+                var connectivity = virtualMachine.batteryConnectivity
+                if json["charge"] != nil {
+                    guard let c = json["charge"] as? Double, (0...100).contains(c) else {
+                        return Self.reply(ok: false, error: "battery charge must be a number 0–100")
+                    }
+                    charge = c
+                }
+                if json["connectivity"] != nil {
+                    guard let n = json["connectivity"] as? Int, n == 1 || n == 2 else {
+                        return Self.reply(ok: false, error: "battery connectivity must be 1 (charging) or 2 (disconnected)")
+                    }
+                    connectivity = n
+                }
+                if charge != virtualMachine.batteryCharge || connectivity != virtualMachine.batteryConnectivity {
+                    virtualMachine.setBattery(charge: charge, connectivity: connectivity)
+                }
+                return Self.reply(ok: true, result: virtualMachine.batteryStatus)
 
             case "pause", "resume":
                 guard let virtualMachine else {

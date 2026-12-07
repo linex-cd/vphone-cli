@@ -72,6 +72,7 @@ extension DeviceTreePatcher {
     static let boardTargetTypePatch = FirmwareDeviceTreePatchSet.boardTargetType
     static let hapticsPatch = "devicetree-cfw-product_haptics_node"
     static let microphoneArrayPatch = "devicetree-cfw-product_audio_microphone_array"
+    static let cellularCapabilityPatch = "devicetree-cfw-product_has_baseband"
 
     // MARK: - What Is Copied
 
@@ -111,6 +112,10 @@ extension DeviceTreePatcher {
         ("ui-pinned-app", iPadProductPatch),
         ("disable-chamois", iPadProductPatch),
         ("natural-volume-arrangement", iPadProductPatch),
+        // The cellular capability MobileGestalt reports. Without it Settings
+        // drops the Cellular row (and the SIM slot under it); the board has it,
+        // the VM tree did not. See Research/Guest/settings_cellular_sim_slot.md.
+        ("has-baseband", cellularCapabilityPatch),
     ]
 
     /// vphone600 `/product` properties that describe a phone. Removed unless the
@@ -636,6 +641,18 @@ extension DeviceTreePatcher {
             audio.properties.remove(at: index)
         }
         return removed
+    }
+
+    /// Add `/product/has-baseband` (=1) when absent, so MobileGestalt reports
+    /// cellular and Settings keeps the Cellular row / SIM slot. The board's tree
+    /// has it; the VM tree did not. Returns the added property, or nil when the
+    /// tree already carries it. See `Research/Guest/settings_cellular_sim_slot.md`.
+    static func setHasBaseband(from root: DTNode) -> (name: String, value: Data)? {
+        guard let product = optionalChild(of: root, named: "product") else { return nil }
+        guard !product.properties.contains(where: { $0.name == "has-baseband" }) else { return nil }
+        let value = Data([1, 0, 0, 0])
+        product.properties.append(DTProperty(name: "has-baseband", flags: 0, value: value, valueOffset: 0))
+        return ("has-baseband", value)
     }
 
     // MARK: - iPhone Product

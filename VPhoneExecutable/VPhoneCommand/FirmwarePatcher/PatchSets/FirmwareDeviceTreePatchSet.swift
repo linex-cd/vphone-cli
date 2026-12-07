@@ -186,6 +186,11 @@ public enum FirmwareDeviceTreePatchSet {
                 "Microphone array claims",
                 "Removes spatial audio capture and Audio Mix, which need a microphone array no VM has, so apps record plain audio.",
             ),
+            property(
+                "devicetree-cfw-product_has_baseband",
+                "Cellular capability",
+                "Copies the board's /product/has-baseband so MobileGestalt reports cellular and Settings keeps the Cellular row and SIM slot; the VM tree lacked it and the row was dropped.",
+            ),
 
             // MARK: iPad Guest
 

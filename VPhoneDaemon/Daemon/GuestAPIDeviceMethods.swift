@@ -12,6 +12,8 @@ enum DeviceMethod: String, GuestMethod {
     case networkHostnameSet = "network.hostname.set"
     case deviceNameGet = "device.name.get"
     case deviceNameSet = "device.name.set"
+    case deviceSimGet = "device.sim.get"
+    case deviceSimSet = "device.sim.set"
     case deviceIoreg = "device.ioreg"
     case deviceInputDevices = "device.input_devices"
     case deviceDisplays = "device.displays"
@@ -93,6 +95,8 @@ enum DeviceMethod: String, GuestMethod {
         case .networkHostnameSet: MethodSpec(.optional("local_host_name", .string, "New mDNS host name, 1-63 letters, digits and hyphens; omit to restore the original"), summary: "Set the guest's mDNS local host name, or restore the original when omitted", result: [.required("changed", .boolean), .required("local_host_name", .string).nullable(), .required("managed", .boolean)])
         case .deviceNameGet: MethodSpec(summary: "Read the pinned device name shown by Xcode, devicectl and Finder", result: [.required("name", .string).nullable()])
         case .deviceNameSet: MethodSpec(.optional("name", .string, "Device name, not blank, at most 255 UTF-8 bytes, no control characters; null or omitted unpins it"), summary: "Pin the device name shown by Xcode, devicectl and Finder; takes full effect after a guest restart", result: [.required("changed", .boolean), .required("name", .string).nullable(), .required("reboot_required", .boolean)])
+        case .deviceSimGet: MethodSpec(summary: "Read the SIM simulation config apps see through CoreTelephony (requires the sim_card patch)", result: [.required("config", .object).nullable()])
+        case .deviceSimSet: MethodSpec(.optional("config", .object, "SIM config: Enabled (boolean), CarrierName, MCC (3 digits), MNC (2-3 digits), ISOCountry (2 letters), RadioAccessTechnology, AllowsVOIP; null or omitted removes it"), summary: "Set the SIM presence/carrier apps read through CoreTelephony; apps pick it up on their next read, no relaunch needed", result: [.required("changed", .boolean), .required("config", .object).nullable()])
         case .deviceIoreg: MethodSpec(.optional("plane", .string, "IORegistry plane to dump", default: "IOService"), summary: "Dump the IORegistry of one plane as JSON entries", result: [.optional("count", .integer),
                                                .required("entries", .array),
                                                .hidden("error", .string),

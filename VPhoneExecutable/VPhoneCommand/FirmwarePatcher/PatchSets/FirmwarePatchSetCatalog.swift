@@ -75,6 +75,9 @@ public enum FirmwarePatchSetCatalog {
             .union([FirmwareGuestSystemPatchSet.visionOSUXMIPC, FirmwareGuestSystemPatchSet.visionOSSkipBuddy, FirmwareGuestSystemPatchSet.visionOSEnvironments, FirmwareGuestSystemPatchSet.visionOSFramePacing, FirmwareGuestSystemPatchSet.visionOSMigrationProgress])
             .union(FirmwareGuestSystemPatchSet.visionOSDisplayIPCPatches)
             .union([FirmwareKernelCustomFirmwarePatchSet.tvTPROPagers, misTrustAuthPatch, FirmwareGuestSystemPatchSet.settingsRootRows, FirmwareGuestSystemPatchSet.settingsSoftwareUpdate, FirmwareGuestSystemPatchSet.tvTPRO, FirmwareGuestSystemPatchSet.tvOTAUserland, FirmwareGuestSystemPatchSet.tvSetupDisplayLookup, FirmwareGuestSystemPatchSet.tvSetupFocus, FirmwareGuestSystemPatchSet.tvLocalActivation, FirmwareGuestSystemPatchSet.tvLegacySetup])
+            // SIM simulation is opt-in: apps see the guest's real no-SIM state
+            // unless a VM selects it and stores a config with device.sim.set.
+            .union([FirmwareGuestSystemPatchSet.simCard])
             // Legacy TXM force-admit, off by default; standard uses native
             // classification (txm-cfw-executable_remap). Selected per VM when the
             // guest injects CS_ADHOC code (ellekit/roothide). See TXMDevPatcher.
@@ -291,10 +294,12 @@ public enum FirmwarePatchSetCatalog {
         "preboot-cfw-devicetree_foldable_product_id",
         "preboot-cfw-devicetree_foldable_displays",
         "preboot-cfw-devicetree_microphone_array",
+        FirmwareGuestSystemPatchSet.prebootHasBaseband,
         FirmwareGuestSystemPatchSet.prebootVirtualUSBDriverKit,
         RestoreRamDiskSealPatcher.patchIdentifier,
         "system-apps-cfw-attitude",
         FirmwareGuestSystemPatchSet.signInSheets,
+        FirmwareGuestSystemPatchSet.simCard,
         FirmwareGuestSystemPatchSet.followUpGroups,
         "system-backboardd-cfw-gyroscope",
         "system-backboardd-cfw-accelerometer",
@@ -424,6 +429,7 @@ public enum FirmwarePatchSetCatalog {
         "devicetree-cfw-island_notch_location",
         "devicetree-cfw-product_haptics_node",
         "devicetree-cfw-product_audio_microphone_array",
+        "devicetree-cfw-product_has_baseband",
         "devicetree-cfw-watch_companion",
     ]
 
@@ -496,6 +502,7 @@ public enum FirmwarePatchSetCatalog {
         "devicetree-cfw-watch_driverkit",
         "devicetree-cfw-product_haptics_node",
         "devicetree-cfw-product_audio_microphone_array",
+        "devicetree-cfw-product_has_baseband",
     ]
 
     /// ``minimalPreset`` for an Apple Watch: its device tree presents the watch
@@ -536,6 +543,7 @@ public enum FirmwarePatchSetCatalog {
         "devicetree-cfw-ipad_product", "devicetree-cfw-ipad_buttons",
         "devicetree-cfw-ipad_identity", "devicetree-cfw-product_haptics_node",
         "devicetree-cfw-product_audio_microphone_array",
+        "devicetree-cfw-product_has_baseband",
     ]
 
     public static let visionOSPreset = VPhonePatchPreset(

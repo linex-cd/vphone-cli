@@ -144,6 +144,7 @@
 			<string>system-launchdaemons-exp-visionos_nonfatal_services</string>
 			<string>system-preferences-exp-visionos_skip_buddy</string>
 			<string>txm-exp-precheck_admission</string>
+			<string>system-apps-exp-sim_card</string>
 		</array>
 	</dict>
 	<key>Summary</key>

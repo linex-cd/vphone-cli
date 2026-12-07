@@ -266,6 +266,7 @@ struct VPhoneCustomFirmwareCommand: ParsableCommand {
             VPhoneCustomFirmwarePatchHapticsCommand.self,
             VPhoneCustomFirmwarePatchIOS16EphemeralCommand.self,
             VPhoneCustomFirmwarePatchMicrophoneArrayCommand.self,
+            VPhoneCustomFirmwarePatchHasBasebandCommand.self,
         ] + VPhoneCustomFirmwareMachOVerbs.all + VPhoneCustomFirmwareDyldSharedCacheVerbs.all,
     )
 }

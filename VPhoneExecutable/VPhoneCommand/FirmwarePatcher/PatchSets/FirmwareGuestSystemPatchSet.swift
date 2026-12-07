@@ -68,6 +68,7 @@ public enum FirmwareGuestSystemPatchSet {
     public static let attitude = "system-apps-cfw-attitude"
     public static let followUpGroups = "system-preferences-cfw-followup_groups"
     public static let signInSheets = "system-apps-cfw-signin_sheets"
+    public static let simCard = "system-apps-exp-sim_card"
     public static let arm64eX1DyldBootstrap = "system-dyld-boot-arm64e_x1_bootstrap"
     public static let arm64eX1CacheBootstrap = "dyld-boot-arm64e_x1_bootstrap"
     public static let arm64eX1CacheRemaining = "dyld-cfw-arm64e_x1_cache"
@@ -1058,6 +1059,13 @@ public enum FirmwareGuestSystemPatchSet {
                 target: .guestFile(path: "/usr/lib/libsigninfix.dylib"),
             ),
 
+            VPhonePatchDeclaration(
+                identifier: simCard,
+                title: "SIM card simulation",
+                summary: "Installs libsimfix.dylib, loaded by SystemHook into every app. Swizzles the public CoreTelephony getters so apps read a SIM and carrier from the config device.sim.set stores; inert until that config enables it. API-level presence only: no radio registration, SMS or calls, and Settings' cellular rows stay hidden. Removing the library restores the real no-SIM answers on the next app launch.",
+                target: .guestFile(path: "/usr/lib/libsimfix.dylib"),
+            ),
+
             // MARK: Motion
 
             VPhonePatchDeclaration(
@@ -1358,6 +1366,17 @@ public enum FirmwareGuestSystemPatchSet {
             ),
 
             VPhonePatchDeclaration(
+                identifier: prebootHasBaseband,
+                title: "Cellular capability",
+                summary: """
+                Adds /product/has-baseband (=1) to a guest's restored Preboot device tree, as \
+                fw patch now copies it from the board. Without it MobileGestalt reads cellular \
+                absent and Settings drops the Cellular row and the SIM slot under it.
+                """,
+                target: .prebootDeviceTree,
+            ),
+
+            VPhonePatchDeclaration(
                 identifier: "system-systemversion-cfw-build_version",
                 title: "Reported build version",
                 summary: """
@@ -1466,6 +1485,10 @@ public enum FirmwareGuestSystemPatchSet {
     /// guest's tree.
     public static let prebootMicrophoneArray = "preboot-cfw-devicetree_microphone_array"
 
+    /// `/product/has-baseband` added to the restored Preboot device tree, for
+    /// any VM patched before `fw patch` copied it from the board.
+    public static let prebootHasBaseband = "preboot-cfw-devicetree_has_baseband"
+
     /// The boot-chain DeviceTree patch each Preboot repair stands in for.
     /// `fw patch` writes the first into the tree a restore installs; the
     /// repair writes the same change into the tree a VM restored before that
@@ -1476,6 +1499,7 @@ public enum FirmwareGuestSystemPatchSet {
         "devicetree-cfw-ipad_audio": prebootBoardAudio,
         "devicetree-cfw-product_haptics_node": prebootHaptics,
         "devicetree-cfw-product_audio_microphone_array": prebootMicrophoneArray,
+        "devicetree-cfw-product_has_baseband": prebootHasBaseband,
     ]
 
     /// The preset parameter `system-systemversion-cfw-build_version` reads.

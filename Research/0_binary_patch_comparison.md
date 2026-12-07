@@ -4325,6 +4325,11 @@ out what they assume about its hardware; the measurements are in
 | Patch | Component | Effect |
 | --- | --- | --- |
 | `devicetree-cfw-product_audio_microphone_array` (new) | Every guest's DeviceTree, `fw patch` | Removes `supports-spatial-audio-capture` and `supports-audio-mix` from `/product/audio` (`DeviceTreePatcher.removeMicrophoneArrayClaims(from:)`). With them iOS 27's Voice Memos records through the four-microphone spatial route and the recording is silent. |
+| `devicetree-cfw-product_has_baseband` (new, 2026-12-02) | Every guest's DeviceTree, `fw patch` | Copies the board's `/product/has-baseband` (=1) into the guest (`copiedProductProperties`). The VM tree lacked it, MobileGestalt read cellular absent, and Settings dropped the Cellular row and the SIM slot under it. Superseded for the row by `libcellularfix.dylib` (below), which forces the capability getters in Preferences only when simfix is enabled; the tree property stays for other MobileGestalt readers. See `Research/Guest/settings_cellular_sim_slot.md`. |
+| `guest-cellularfix` (new, 2026-12-02) | `libcellularfix.dylib`, inserted into Preferences at spawn (`Shared/InjectionEnvironment.h`), every guest with the library installed | Shows the Settings Cellular row and a populated SIM slot on baseband-less guests, gated on `/var/db/vphone/simfix.plist` `Enabled`. Interposes `MobileGestalt_get_cellularDataCapability` / `_telephonyCapability` (the row gates; Preferences imports them directly, unlike `MGCopyAnswer`), `_CTServerConnectionGetRadioModuleIsDead` / `IsUserIdentityModuleRequired`; swizzles `-[UIDevice sf_isCarrierInstall]`, `PSSimStatusCache` / `PSUICellularPlanManagerCache` getters with a fake `CTXPCServiceSubscriptionContext` / `Info` / `CTCellularPlan(Item)` / `CTCellularPlanCarrierItem`, `getSIMStatus:error:` → `kCTSIMSupportSIMStatusReady`, `shouldShowDataPlans`, the plan-cell context getters (`planDescription`, `carrierName`, `dataUsage`, `planStatus`), and persists the default-SIM selection in Preferences' defaults (the check otherwise reverts because `CellularPlanDaemon` is absent). With simfix disabled every hook passes the original answer through. |
+| `guest-simfix-number` (new, 2026-12-02) | `libsimfix.dylib` (`SimFix/simfixnumber.c`), dlopened into every app | Rebinds the app's lazy bind slot of `_CTServerConnectionCopyPhoneNumber` (fishhook-style, `__la_symbol_ptr` only — `__got` in `__DATA_CONST` is read-only after dyld binds it) to answer the configured `PhoneNumber` from simfix.plist; apps using dlsym still see the real empty answer. The earlier `descriptors` / `dataServiceIdentifier` swizzles were removed: they are not the Settings gate and crashed `CTTelephonyNetworkInfo` init in app processes on iOS 27. |
+| `guest-statusbarfix` (new, 2026-12-03) | `libstatusbarfix.dylib` (`StatusBarFix/libstatusbarfix.m`), dlopened by SystemHook into SpringBoard, every guest with the library installed | Simulates the status bar cellular + Wi-Fi indicators on baseband/radio-less guests, gated on `/var/db/vphone/simfix.plist` `Enabled`. Captures `SBStatusBarStateAggregator` by swizzling the single-int `updateStatusBarItem:` and, on every tick, publishes a fake `STMutableTelephonyStatusDomainData` (SIMInfo: `serviceState` 1 = bars, `signalStrengthBars`, `serviceDescription`) and `STMutableWifiStatusDomainData` (`wifiActive`, bars) through `ST…StatusDomainPublisher initWithServerHandle:` taken from the aggregator's `telephonyDomain`/`wifiDomain` `serverHandle`. Per-tick re-assert defeats SpringBoard's own hardware-less republishes. Deliberately does NOT swizzle the multi-arg aggregator initializer (dropped args → `EXC_ARM_PAC_FAIL` crash-loop) nor the domain-data getters (that layer hides the whole bar). See `Research/Guest/status_bar_simulation.md`. |
+| `guest-cellularfix-detail` (fix, 2026-12-03) | `libcellularfix.dylib` (`CellularFix/simpane.m`), Preferences | SIM-row tap no longer constructs Apple's fatal `PSUIDataPlanDetailsController`: `spPrefSpec` tags SIM rows with an associated object instead of setting `detailControllerClass`, and `spDidSelect` pushes only the custom `SPDetailVC` and returns without calling the original for tagged rows. Previously the wired detail class + original didSelect let the SwiftUI representable path build Apple's controller, whose `configurePlanSpecifiers:` retained garbage through the id-signature forwarder (`EXC_BAD_ACCESS`). |
 | `preboot-cfw-devicetree_microphone_array` (new) | Restored Preboot `devicetree.img4`, `cfw install` and `cfw update-environment`, every guest | The same removal for a VM patched before it (`vphone-cli cfw patch-dt-microphone-array`). |
 | `system-virtualaudio-cfw-microphone_graph_chains` (new) | `/Library/Audio/Tunings/<AID>/VAD/graph_configurations.plist` and each `*_mic*_measurement.austrip` beside it | Every `<mic>_general` configuration with a `<mic>_measurement` sibling takes the sibling's `graph`, `austrip` and `propstrip` (`patch-virtualaudio-microphone-chains`), and every AUNBandEQ in those strips has its global gain set to 0 dB (`patch-virtualaudio-microphone-gain`; +18 dB on `bottom_mic_measurement`). A set with no such pair is left alone. |
 | `system-virtualaudio-cfw-speaker_raw_chains` (new) | `/Library/Audio/Tunings/<AID>/VAD/graph_configurations.plist` | Every `speaker_*` configuration other than `speaker_raw` and `speaker_measurement` takes `speaker_raw`'s `graph`, `austrip`, `propstrip` and `volumeCommands` (`patch-virtualaudio-speaker-raw`). A set with no `speaker_raw` is left alone. |
@@ -8139,7 +8144,7 @@ the Find My ones not within 150 seconds. With the patch nothing is dropped.
 other variable from NVRAM with flag 4, and getenv returns NULL for it at
 `0x5B354`). `boot-args` is in the table only in RESEARCH_RELEASE, so a guest's
 `boot-args` still does not reach a RELEASE kernel (`0x1BF70`). The names LLB
-does read and the scrub used to clear (`boot-command`, `recovery-boot-mode`,
+ does read and the scrub used to clear (`boot-command`, `recovery-boot-mode`,
 `upgrade-retry`, the panicmedic counters, `backlight-level`, the boot nonce)
 now persist as on an iPhone, so a guest can leave itself in recovery as a
 device can. The scrub could already be skipped without a patch by setting
@@ -8149,7 +8154,7 @@ device can. The scrub could already be skipped without a patch by setting
 | --- | --- | --- |
 | `llb-exp-nvram_scrub_bypass` | LLB | The scrub's first test, `cbz x0, scrub` after the `bl` that looks up `"boot-command"` (its `x0`), becomes `b done`, the target of the `cbz w0, done` that follows the `bl` comparing it with `"upgrade"`; that path skips the scrub and its save. Matched within 0x800 bytes after each reference to the keep list's `stress-rack` entry (the same test also occurs outside the scrub): the lookup must be a `bl` whose `x0` is `adrp/add "boot-command"`, the first `cbz` must test `x0`, the compare must be a `bl` whose `w0` the second `cbz` tests, and the first `cbz` must land right after the second. Exactly one such site must exist; when the preset selects the patch, a miss or a second site fails `fw patch` instead of booting a guest whose Developer Mode never latches. Sites (`cbz` → `b`): 27.2 24B115 RELEASE `0x5BFC` → `0x5E80`, RESEARCH_RELEASE `0x5F00` → `0x6188`; 26.4 23E5207q, 26.4 23E244 and 26.5 23F75 RELEASE `0x55C0` → `0x5824`, RESEARCH_RELEASE `0x5878` → `0x5AE0`; 22G86 (iOS 18.6's cloudOS) RELEASE `0x5314` → `0x53E8`, RESEARCH_RELEASE `0x5628` → `0x56FC`; j236c RELEASE 27.2 `0x60B8` → `0x633C`. On in `minimal` and `watchos`; every other preset, `experimental` included, blocks it. |
 
-**Checked** on a new `minimal` iPhone17,3 iOS 27.2 (24B119) guest with cloudOS
+**Checked** on a new `minimal` iPhone17,3 27.2 (24B119) guest with cloudOS
 27.2 (24B115), normal environment, stock kernel and TXM: a restart keeps every
 variable in `nvram.bin` (`fm-*`, `StartupMute`, `SetupCountryOverride`,
 `user_language_enum`). Arming Developer Mode gives `AMFI: delaying developer
@@ -8170,8 +8175,8 @@ succeeds, and the first boot panics on "APFSX: could not validate root hash
 Authentication error (80)" (reported in review, not reproduced here). Both
 came from the merge sealing with the fast-mtree time, which only a cloudOS 27
 ramdisk uses. With that fixed, the 26.4 kernel's shared region and the
-lockdown-mode sysctl still stop the first boot, so `fw prepare` now refuses
-the pairing. See "The cloudOS restore ramdisk, not the iOS version, decides"
+lockdown-mode sysctl still stop the first boot, so `fw prepare` now refuses the
+pairing. See "The cloudOS restore ramdisk, not the iOS version, decides"
 in the `minimal` notes.
 
 **Side effects: what now survives a restart.** The stock keep list holds none of
@@ -8427,3 +8432,27 @@ daemon can read SpringBoard's accessibility elements at the Home Screen, where
 IcliKit's own helper needs a verified frontmost app. The methods are
 documented in `Research/vphoned_http_api.md`, "Element actions and
 accessibility settings".
+
+> **SIM card simulation is selectable (2026-11-27).**
+> `system-apps-exp-sim_card` (`libsimfix.dylib`) is a new guest declaration,
+> off in `standard` (blocked), on in `experimental`, blocked in the TV preset
+> list alongside the other iOS-only app hooks. `cfw install` and
+> `cfw update-environment` install or remove `/usr/lib/libsimfix.dylib` per the
+> current selection; removal is the revert (the pristine state is absence, no
+> `.bak`). SystemHook dlopens it into every app (`vpIsAppPath`), the same route
+> as `libsigninfix`; a missing library is skipped, so removal takes effect on
+> the next app launch. The dylib swizzles the public CoreTelephony getters
+> (`CTTelephonyNetworkInfo` subscriber/providers/radio, `CTCarrier`'s five
+> properties) because CoreTelephony lives in the dyld shared cache, which
+> interposing does not rebind. Answers come from `/var/db/vphone/simfix.plist`,
+> written atomically by the new `device.sim.set`/`device.sim.get` RPCs and
+> re-read on a stamp change per call (the DeviceName pattern), so a host-side
+> change reaches running apps without a relaunch; absent or `Enabled=false`
+> config passes every call through to the original IMP. Baseline measured on
+> Pear (iPhone17,3, iOS 27.0.1 24A446): CommCenter runs (kept alive by the
+> service profile) but reports no subscriber —
+> `serviceSubscriberCellularProviders` empty, `currentRadioAccessTechnology`
+> null, `subscriberCellularProvider` nil. Scope is API-level presence only: no
+> radio registration, SMS or calls; Settings' cellular rows stay hidden by the
+> device tree's absent baseband. No binary patch sites: this entry adds a file,
+> it rewrites no Apple bytes.

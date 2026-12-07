@@ -812,3 +812,32 @@ struct VPhoneCustomFirmwarePatchMicrophoneArrayCommand: ParsableCommand {
         try CustomFirmwarePostRestoreDeviceTree.removeMicrophoneArrayClaims(at: deviceTree, dryRun: dryRun, verbose: true)
     }
 }
+
+// MARK: - patch-dt-has-baseband
+
+struct VPhoneCustomFirmwarePatchHasBasebandCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "patch-dt-has-baseband",
+        abstract: "Add /product/has-baseband to a guest's device tree",
+        discussion: """
+        Adds /product/has-baseband (=1) to a restored device tree, in place,
+        preserving the container's compression, manifest and restore info. The
+        board's tree has it and the VM tree did not, so MobileGestalt read
+        cellular absent and Settings dropped the Cellular row and the SIM slot
+        under it. Restoring the capability brings the row back. A tree that
+        already has the property is left as it is.
+
+        Takes a devicetree.img4 (preferred) or a bare .im4p.
+        """,
+    )
+
+    @Argument(help: "Path to devicetree.img4 or devicetree.im4p", transform: URL.init(fileURLWithPath:))
+    var deviceTree: URL
+
+    @Flag(name: .customLong("dry-run"), help: "Report what would change and exit")
+    var dryRun = false
+
+    func run() throws {
+        try CustomFirmwarePostRestoreDeviceTree.withHasBaseband(at: deviceTree, dryRun: dryRun, verbose: true)
+    }
+}
